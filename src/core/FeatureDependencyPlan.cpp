@@ -1,6 +1,8 @@
 #include "FeatureDependencyPlan.h"
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <set>
 #include <cctype>
@@ -96,6 +98,59 @@ static bool planReuseImpl(const std::vector<FeatureRecord>& previous,
     if(error)error->clear();
     return true;
 }
+bool planReuseAndScheduleWithSources(
+    const std::vector<FeatureRecord>& previous,
+    const std::vector<FeatureRecord>& proposed,
+    const std::vector<bool>& previousOutputAvailable,
+    const std::string& previousBaseRevision,
+    const std::string& proposedBaseRevision,
+    const std::vector<SourceRevision>& previousSources,
+    const std::vector<SourceRevision>& proposedSources,
+    ReusePlan* plan, RebuildSchedule* schedule, std::string* error) {
+    if(!plan||!schedule){
+        if(error)*error="Rebuild scheduling requires separate plan and schedule destinations.";
+        return false;
+    }
+    ReusePlan stagedPlan;
+    if(!planReuseWithSources(previous,proposed,previousOutputAvailable,
+                            previousBaseRevision,proposedBaseRevision,
+                            previousSources,proposedSources,&stagedPlan,error))return false;
+    RebuildSchedule staged;
+    staged.reusable=static_cast<std::size_t>(stagedPlan.reused);
+    // A topological order is guaranteed by planReuseWithSources. Track the
+    // wave of each recomputed ancestor; cached ancestors need no scheduling.
+    std::map<std::string,std::size_t> waveById;
+    for(std::size_t i=0;i<proposed.size();++i){
+        if(stagedPlan.previousIndex[i]>=0)continue;
+        std::size_t wave=0;
+        for(const auto& input:effectiveInputs(proposed,i)){
+            const auto parent=waveById.find(input);
+            if(parent!=waveById.end()){
+                if(parent->second==std::numeric_limits<std::size_t>::max()){
+                    if(error)*error="Rebuild scheduling depth overflowed.";
+                    return false;
+                }
+                wave=std::max(wave,parent->second+1);
+            }
+        }
+        if(wave>=proposed.size()){
+            if(error)*error="Rebuild scheduler detected a non-topological dependency.";
+            return false;
+        }
+        if(staged.waves.size()<=wave)staged.waves.resize(wave+1);
+        staged.waves[wave].proposedIndices.push_back(i);
+        staged.waves[wave].featureIds.push_back(proposed[i].id);
+        waveById.emplace(proposed[i].id,wave);
+        ++staged.scheduled;
+    }
+    for(const auto& wave:staged.waves)
+        staged.maximumParallelWidth=std::max(staged.maximumParallelWidth,wave.featureIds.size());
+    *plan=std::move(stagedPlan);
+    *schedule=std::move(staged);
+    if(error)error->clear();
+    return true;
+}
+
 bool planReuse(const std::vector<FeatureRecord>& previous,
                const std::vector<FeatureRecord>& proposed,
                const std::vector<bool>& previousOutputAvailable,

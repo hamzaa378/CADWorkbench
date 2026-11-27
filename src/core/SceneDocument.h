@@ -12,6 +12,7 @@
 
 #include <QString>
 #include <QByteArray>
+#include <QJsonObject>
 #include <QStringList>
 #include <QMap>
 #include <QPointF>
@@ -24,6 +25,12 @@
 #include <gp_Dir.hxx>
 
 namespace cad {
+namespace robot34 { struct Dimensions; }
+namespace shaft35 { struct Dimensions; }
+namespace cartesian37 { struct Dimensions; }
+namespace robot38 { struct Dimensions; }
+namespace bridge40 { struct Dimensions; }
+namespace stage36 { struct Dimensions; struct RecipeInfo; }
 
 struct DrawingNoteAnnotation {
     QString id;
@@ -161,6 +168,10 @@ struct MaterialLibraryEntry {
 };
 
 // A directed, dimension-only dependency: target = source * scale + offset.
+struct EngineeringEquationRow39 {
+    QString alias,bodyId,parameter,expression;
+};
+
 struct ParameterLink {
     QString source;
     double scale = 1.0;
@@ -201,6 +212,16 @@ struct InterleavedHistoryStep {
     // occurrence). Only non-seed selections are persisted; omitted means seed.
     // Entries must be ancestors on every accepted route, not positional guesses.
     QMap<QString,int> referencePatternOccurrences;
+};
+
+// One editable, persisted constrained-sketch extrusion revision. Dimension
+// changes are supplied as solved/validated sketch constraints and exact B-rep
+// regeneration; point/edge IDs must remain topologically stable.
+struct SketchExtrusionRevision {
+    SketchModel sketch;
+    QStringList boundaryPointIds;
+    double depthMm=0.0;
+    SketchPlane plane;
 };
 
 // An authored, named design variant. Expressions use the same unit-aware
@@ -298,6 +319,12 @@ struct Part {
     QString supplierPartNumber;
     // Persistent assembly identity. Bodies with the same definition ID are reusable component occurrences.
     QString componentDefinitionId;
+    // Optional Sprint36 generated-module receipt. Geometry revision and joint state are checked before regeneration.
+    QJsonObject industrialStageRecipe36;
+    QJsonObject cartesianMachineRecipe37;
+    QJsonObject industrialRobotRecipe38;
+    QJsonObject bridgeGantryRecipe40;
+    QJsonObject frameMemberRecipe41;
     bool hasFoldedSheetMetalDefinition = false;
     QString foldedSheetGeometryToken;
     QVector<double> foldedSheetFlangesMm;
@@ -958,11 +985,46 @@ class SceneDocument {
 public:
     const QVector<Part>& parts() const noexcept { return parts_; }
     bool dirty() const noexcept { return revision_ != savedRevision_; }
+    quint64 documentRevisionSerial() const noexcept { return revision_; }
     QString path() const { return path_; }
     const Part* find(const QString& id) const;
     const DrawingReadinessPolicy& drawingReadinessPolicy() const noexcept { return drawingReadinessPolicy_; }
     bool setDrawingReadinessPolicy(const DrawingReadinessPolicy& policy,QString* error = nullptr);
 
+    // Sprint34: staged multi-part concept assembly and scoped joint pose review.
+    bool createIndustrialShaft35(const shaft35::Dimensions& dimensions,const QString& moduleName,
+        double x,double y,double z,QString* report,QString* error=nullptr);
+    bool createIndustrialLinearStage36(const stage36::Dimensions& dimensions,const QString& moduleName,
+        double x,double y,double z,QString* report,QString* error=nullptr);
+    bool industrialLinearStageRecipe36(const QString& selected,stage36::RecipeInfo* info,QString* error=nullptr) const;
+    bool reviseIndustrialLinearStage36(const QString& selected,const stage36::Dimensions& dimensions,
+        const QString& newRevision,bool commit,QString* report,QString* error=nullptr);
+    bool assemblyPlacementScope36(const QString& selected,QString* rootId,QStringList* members,QString* error=nullptr) const;
+    bool placeAssemblyChecked36(const QString& selected,double x,double y,double z,double yawDeltaDegrees,
+        const QString& attachParentId,bool commit,QString* report,bool* overlapping,QString* error=nullptr);
+    bool reviewAssemblyPoseChecked36(const QString& selected,const QMap<QString,double>& targets,
+        bool commit,QString* report,bool* overlapping,QString* error=nullptr,int sampleCount=1);
+    bool cartesianMachineRecipe37(const QString& selected,cartesian37::Dimensions* dimensions,QString* label,QString* revision,QString* error=nullptr) const;
+    bool reviseCartesianMachine37(const QString& selected,const cartesian37::Dimensions& dimensions,const QString& revision,bool commit,QString* report,QString* error=nullptr);
+    bool createFrameMembers41(const QString& rows,bool commit,QString* report,QString* error=nullptr);
+    bool frameStockDemand41(const QStringList& ids,QString* rows,QString* error=nullptr) const;
+    bool createBridgeGantry40(const bridge40::Dimensions&,const QString&,QString*,QString* error=nullptr);
+    bool bridgeGantryRecipe40(const QString&,bridge40::Dimensions*,QString*,QString*,QString* error=nullptr) const;
+    bool reviseBridgeGantry40(const QString&,const bridge40::Dimensions&,const QString&,bool,QString*,QString* error=nullptr);
+    bool bridgeStockDemand40(const QString&,const QString&,QString*,QString* error=nullptr) const;
+    bool createCartesianMachine37(const cartesian37::Dimensions& dimensions,const QString& moduleName,QString* report,QString* error=nullptr);
+    bool industrialRobotRecipe38(const QString& selected,robot38::Dimensions* dimensions,QString* label,QString* revision,QString* error=nullptr) const;
+    bool createIndustrialRobot38(const robot38::Dimensions& dimensions,const QString& label,QString* report,QString* error=nullptr);
+    bool reviseIndustrialRobot38(const QString& selected,const robot38::Dimensions& dimensions,const QString& revision,bool commit,QString* report,QString* error=nullptr);
+    bool industrialRobotWorksheet38(const QString& selected,const QVector<double>& angles,double manufacturedDensity,double sleeveDensity,double payloadKg,QJsonObject* worksheet,QString* error=nullptr) const;
+    bool planIndustrialRobotPose39(const QString& selected,double x,double y,double z,double roll,double pitch,double yaw,
+        const QVector<double>& seed,bool commit,QString* report,bool* overlapping,QString* error=nullptr);
+    bool planIndustrialRobotTarget38(const QString& selected,double x,double y,double z,bool commit,QString* report,bool* overlapping,QString* error=nullptr);
+    bool createRobotArm34(const robot34::Dimensions& dimensions,QString* error=nullptr);
+    bool assemblyPoseScope34(const QString& selected,QStringList* ids,QString* error=nullptr) const;
+    bool sampleAssemblyTracks34(const QString& selected,double timeSeconds,QMap<QString,double>* targets,QString* error=nullptr) const;
+    bool reviewAssemblyPose34(const QString& selected,const QMap<QString,double>& targets,
+                              bool commit,QString* report,QString* error=nullptr);
     bool addPrimitive(Primitive kind, const QVector<double>& dimensions, QString* error = nullptr);
     bool addSurfaceBody(const QString& name,const TopoDS_Shape& shape,QString* error = nullptr);
     bool thickenSurfaceBody(const QString& surfaceBodyId,double thicknessMm,QString* error = nullptr);
@@ -1404,6 +1466,14 @@ public:
                                         double depth,QString* error = nullptr,const SketchPlane& plane = {});
     bool updateConstrainedPolygonExtrusion(const QString& partId,const SketchModel& sketch,
                                            const QStringList& boundaryPointIds,double depth,QString* error = nullptr,const SketchPlane& plane = {});
+    // Sprint 27: stage 1-16 edited sketch roots and ALL linked descendants in
+    // memory. Preview computes drawing/assembly impacts; commit makes ONE undo
+    // checkpoint only after all B-reps and dependencies are valid. These APIs
+    // do not silently reattach changed sketch or OCCT subshape identities.
+    bool previewConstrainedSketchBatch(const QMap<QString,SketchExtrusionRevision>& edits,
+                                        QByteArray* report,QString* error=nullptr) const;
+    bool setConstrainedSketchBatch(const QMap<QString,SketchExtrusionRevision>& edits,
+                                    QString* error=nullptr);
     bool addParametricRectangularExtrusionAt(double originX,double originY,double width,double height,double depth,QString* error = nullptr);
     bool addParametricThroughHole(const QString& partId,double diameter,double centerX,double centerY,QString* error = nullptr);
     bool addParametricBlindHole(const QString& partId,double diameter,double centerX,double centerY,
@@ -1462,6 +1532,10 @@ public:
     // descendants rebuild in a disposable document first. An accepted batch
     // creates one undo checkpoint, never one per part. Existing formulas for
     // explicitly edited dimensions follow the normal single-part semantics.
+    bool previewEngineeringEquations39(const QVector<EngineeringEquationRow39>& rows,
+                                      QString* report,QString* fingerprint,QString* error=nullptr) const;
+    bool applyEngineeringEquations39(const QVector<EngineeringEquationRow39>& rows,
+                                    const QString& fingerprint,QString* error=nullptr);
     bool previewNamedParameterBatch(const QMap<QString,QMap<QString,double>>& changes,
                                     QString* report,QString* error=nullptr) const;
     bool setNamedParameterBatch(const QMap<QString,QMap<QString,double>>& changes,
@@ -1820,6 +1894,9 @@ private:
     // Protects source-linked descendants and the undo journal as one unit.
     bool commitMachiningShape(const QString& bodyId,const QString& expectedRevision,
                               const TopoDS_Shape& result,QString* error);
+    bool stageConstrainedSketchBatch(const QMap<QString,SketchExtrusionRevision>& edits,
+                                     QVector<Part>* staged,QStringList* changedIds,
+                                     QString* error) const;
     bool stageShapeFeatureTreesBatch(const QMap<QString,QVector<ShapeFeatureNode>>& proposals,
                                      SceneDocument* staged,bool* changed,
                                      QStringList* changedBodyIds,QString* error) const;

@@ -1,0 +1,187 @@
+PASS directional_hole_span_portable_tests.cpp
+16 directional-cutter interval assertions passed
+PASS face_machining_datum_portable_tests.cpp
+15 stable face machining datum assertions passed
+PASS metric_clearance_and_search_portable_tests.cpp
+149 metric-clearance/search assertions passed
+PASS sheet_metal_bend_sequence_audit_tests.cpp
+38 sheet-bend-sequence assertions passed
+PASS sketch_constraint_diagnostics_portable_tests.cpp
+PASS: 25 sketch rank diagnostics checks
+PASS assembly_network_structure_audit_tests.cpp
+50 assembly structure assertions passed
+PASS stock_sheet_layout_portable_tests.cpp
+
+PASS stock_material_compatibility_portable_tests.cpp
+
+PASS joint_motion_interpolation_portable_tests.cpp
+230 motion interpolation assertions passed
+PASS joint_keyframe_rate_audit_portable_tests.cpp
+18015 keyframe-rate audit assertions passed
+PASS joint_drive_coupling_portable_tests.cpp
+
+PASS stock_contour_metrics_portable_tests.cpp
+
+PASS articulated_frame_euler_portable_tests.cpp
+199 articulated-frame Euler checks passed
+PASS stock_contour_nesting_portable_tests.cpp
+
+PASS simultaneous_proximity_portable_tests.cpp
+
+PASS folded_contour_topology_portable_tests.cpp
+PASS folded contour topology portable checks
+PASS refold_geometry_audit_portable_tests.cpp
+50014 independent refold geometry checks passed
+PASS manufacturing_hole_patterns_portable_tests.cpp
+45 manufacturing hole pattern assertions passed
+PASS five_feature_engineering_portable_tests.cpp
+PASS: five independently tested engineering developments (51 assertions)
+PASS bend_coupon_calibration_portable_tests.cpp
+28 measured-bend-coupon assertions passed
+PASS plane_offset_mate_portable_tests.cpp
+PASS: signed plane offsets, solver, network, contradictions, rollback
+PASS linked_body_graph_v170_tests.cpp
+PASS: 101 linked-body DAG/impact checks
+PASS design_browser_query_portable_tests.cpp
+PASS: 17 design browser query assertions
+PASS backend_mobility_portable_tests.cpp
+assembly mobility: 48 checks passed
+PASS backend_quintic_motion_portable_tests.cpp
+backend quintic motion: 215 checks passed
+PASS drawing_reference_audit_portable_tests.cpp
+22 drawing revision audit checks passed
+PASS assembly_tolerance_budget_portable_tests.cpp
+PASS: tolerance budget, asymmetric limits, risk ranking, rollback validation
+PASS backend_rebuild_waves_portable_tests.cpp
+dependency rebuild waves: 23 checks passed
+PASS tolerance_rescue_plan_portable_tests.cpp
+28 tolerance rescue checks passed
+PASS drawing_reference_stress_portable_tests.cpp
+10 drawing stress checks passed
+PASS sheet_metal_bend_properties_portable_tests.cpp
+1008 deterministic sheet metal assertions passed
+PASS tolerance_rescue_properties_portable_tests.cpp
+4200 deterministic tolerance property assertions passed
+PASS geometry_numeric_stability_portable_tests.cpp
+16010 numeric stability checks passed
+PASS motion_swept_clearance_portable_tests.cpp
+30203 continuous-motion broad-phase checks passed
+PASS shop_tolerance_allocation_portable_tests.cpp
+33613 shop-tolerance allocation assertions passed
+PASS reference_route_consensus_portable_tests.cpp
+180021 reference-route consensus assertions passed
+PASS hole_position_inspection_portable_tests.cpp
+60025 hole-position inspection checks passed
+PASS atomic_rebuild_guard_portable_tests.cpp
+75014 atomic-rebuild commit guard assertions passed
+PASS hole_inspection_workflow_portable_tests.cpp
+41131 revision-bound design-to-measurement assertions passed
+PASS rigid_motion_speed_bound_portable_tests.cpp
+30016 rigid-motion speed-bound checks passed
+PASS order_invariant_swept_portable_tests.cpp
+2410 order-invariant moving-body sweep assertions passed
+PASS hole_revision_impact_portable_tests.cpp
+81110 revision change assertions passed
+PASS linked_flat_development_audit_portable_tests.cpp
+9000 linked-folded production checks passed
+PASS hole_pattern_tolerance_review_portable_tests.cpp
+214 worst-case hole tolerance assertions passed
+PASS drawing_revision_impact_portable_tests.cpp
+80409 drawing revision classification assertions passed
+PASS bend_process_planner_portable_tests.cpp
+14 bend process assertions passed
+PASS drawing_review_gate_portable_tests.cpp
+18 drawing review readiness assertions passed
+PASS feature_rebuild_transaction_portable_tests.cpp
+17 staged rebuild assertions passed
+PASS thermal_assembly_fit_portable_tests.cpp
+309 thermal assembly fit assertions passed
+PASS assembly_trajectory_risk_portable_tests.cpp
+26252 continuous trajectory risk checks passed
+PASS production_change_impact_portable_tests.cpp
+17 production change impact checks passed
+PASS detached_feature_artifact_portable_tests.cpp
+13 detached rebuild assertions passed
+PASS articulated_motion_safety_portable_tests.cpp
+14 articulated broad-phase assertions passed
+PASS reviewed_feature_commit_policy_portable_tests.cpp
+415 reviewed feature edit preflight checks passed
+PASS sprint22_engineering_stress_portable_tests.cpp
+258159 deterministic geometry/motion stress assertions passed
+PASS production_work_order_gate_portable_tests.cpp
+21 multi-discipline work order assertions passed
+PASS change_handoff_gate_portable_tests.cpp
+2017 change-controlled unissued handoff checks passed
+PASS rigid_transfer_narrowphase_portable_tests.cpp
+PASS: rigid transfer exact-path proof, contact, uncertainty, invalid inputs, 400 random paths
+PASS manufacturing_release_review_portable_tests.cpp
+11 manufacturing release assertions passed
+PASS articulated_exact_path_portable_tests.cpp
+813 articulated exact review assertions passed
+PASS topology_revision_ledger_portable_tests.cpp
+10 topology lineage assertions passed
+PASS assembly_configuration_safety_portable_tests.cpp
+11 assembly config assertions passed
+PASS drawing_fabrication_trace_portable_tests.cpp
+12 drawing-to-fabrication assertions passed
+PASS document_recovery_policy_portable_tests.cpp
+8 recovery policy assertions passed
+PASS configuration_release_matrix_portable_tests.cpp
+161 configuration release matrix checks passed
+PASS feature_edit_session_policy_portable_tests.cpp
+2264 two-phase edit session policy assertions passed
+PASS complete_assembly_motion_policy_portable_tests.cpp
+5535 complete-assembly pair policy assertions passed
+PASS recovery_restore_policy_portable_tests.cpp
+408 restore-to-new-folder policy assertions passed
+PASS change_release_preflight_portable_tests.cpp
+18 paired-revision release preflight checks PASS
+PASS sprint25_complex_stress_portable_tests.cpp
+42 complex history and assembly assertions passed
+PASS sketch_batch_review_portable_tests.cpp
+2414 review/TOCTOU/acknowledgement checks passed
+PASS sketch_topology_revision_portable_tests.cpp
+1016 stable sketch entity/route checks passed
+PASS topology_lineage_review_portable_tests.cpp
+PASS: Sprint28 topology lineage policy; 22 assertions, 6,144 verified edges
+PASS engineering_change_gate_portable_tests.cpp
+PASS: Sprint28 unified engineering change gate; 11 assertions
+PASS engineering_revision_cascade_portable_tests.cpp
+PASS: Sprint28 engineering revision cascade; 21 checks, 300 dependent bodies
+PASS dependency_repair_advisor_portable_tests.cpp
+PASS: Sprint28 dependency repair advisor; 19 checks, 1024-node chain
+PASS multi_witness_lineage_29_portable_tests.cpp
+PASS Sprint29 multi-witness lineage: 16 assertions, 4608 tracked stage edges
+PASS assembly_joint_pose_planner_29_portable_tests.cpp
+PASS Sprint29 articulated FK: 18 assertions; 6060 world-pose records
+PASS incremental_regeneration_30_portable_tests.cpp
+PASS Sprint30 incremental DAG: 15 invariants, 1000-feature stress
+PASS revision_journal_30_portable_tests.cpp
+PASS Sprint30 revision journal: 509 assertions, 500 checkpoint chain
+PASS engineering_revision_chain_29_portable_tests.cpp
+PASS Sprint29 32-hop revision audit; 10 assertions
+PASS large_document_load_30_portable_tests.cpp
+PASS Sprint30 bounded document preflight: 111 assertions
+PASS drawing_reassociation_30_portable_tests.cpp
+PASS Sprint30 drawing reassociation: 10 assertions, 128 sheets
+PASS sheet_metal_workflow_30_portable_tests.cpp
+PASS Sprint30 multi-flange: 11 assertions, 64-part review
+PASS autosave_policy_31_portable_tests.cpp
+PASS Sprint31 autosave policy: 2011 assertions
+PASS drawing_cascade_31_portable_tests.cpp
+PASS Sprint31 drawing cascade: 9 assertions, 128 sheets/512 annotations
+PASS autosave_journal_31_portable_tests.cpp
+PASS Sprint31 autosave journal: 262 checks, 256-entry stress
+PASS recovery_catalog_32_portable_tests.cpp
+PASS Sprint32 recovery catalog integrity and restore gates (256 entries)
+PASS atomic_regeneration_31_portable_tests.cpp
+PASS Sprint31 atomic execution: 15 assertions, 512-feature history
+PASS industrial_shaft_35_portable_tests.cpp
+Industrial shaft layout: 41525 assertions passed
+PASS robot_arm_34_portable_tests.cpp
+PASS Sprint34 robot layout: 6503 assertions
+PASS industrial_linear_stage_36_portable_tests.cpp
+Industrial linear stage: 154425 assertions passed
+PASS cartesian_machine_37_portable_tests.cpp
+26817 Cartesian layout, FK, inverse-coordinate and drive sizing checks PASS
+PASS: 93 portable C++ regression executables

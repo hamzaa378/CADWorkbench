@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -63,6 +64,34 @@ bool planReuseWithSources(const std::vector<FeatureRecord>& previous,
                           const std::vector<SourceRevision>& previousSources,
                           const std::vector<SourceRevision>& proposedSources,
                           ReusePlan* plan,std::string* error=nullptr);
+
+// Deterministic barrier groups for a previously validated, source-aware reuse
+// decision. Different nodes in one wave depend only on committed cached
+// outputs or on outputs from earlier waves. They MAY be evaluated in parallel
+// in an isolated staging transaction; geometry execution is not performed here.
+struct RebuildWave {
+    std::vector<std::size_t> proposedIndices;
+    std::vector<std::string> featureIds;
+};
+struct RebuildSchedule {
+    std::vector<RebuildWave> waves;
+    std::size_t scheduled=0;
+    std::size_t reusable=0;
+    std::size_t maximumParallelWidth=0;
+};
+// Validates both graphs/revisions/cache, computes the selective reuse plan,
+// and schedules exactly the recomputed nodes. Both outputs are transactional:
+// any invalid dependency or revision leaves both destinations unchanged.
+bool planReuseAndScheduleWithSources(
+    const std::vector<FeatureRecord>& previous,
+    const std::vector<FeatureRecord>& proposed,
+    const std::vector<bool>& previousOutputAvailable,
+    const std::string& previousBaseRevision,
+    const std::string& proposedBaseRevision,
+    const std::vector<SourceRevision>& previousSources,
+    const std::vector<SourceRevision>& proposedSources,
+    ReusePlan* plan, RebuildSchedule* schedule,
+    std::string* error=nullptr);
 
 bool planReuse(const std::vector<FeatureRecord>& previous,
                const std::vector<FeatureRecord>& proposed,

@@ -1,0 +1,42 @@
+OCP 7.9.3.1
+PASS (360, 300, 240, 64, 0.1): 24 definitions, 72 operations, 33 solids, analytical volumes
+  (0, 0, 0): pairs/max overlap=(60, 0.0)
+  (-125.0, -95.0, -65.0): pairs/max overlap=(60, 0.0)
+  (-125.0, -95.0, 65.0): pairs/max overlap=(60, 0.0)
+  (-125.0, 95.0, -65.0): pairs/max overlap=(60, 0.0)
+  (-125.0, 95.0, 65.0): pairs/max overlap=(60, 0.0)
+  (125.0, -95.0, -65.0): pairs/max overlap=(60, 0.0)
+  (125.0, -95.0, 65.0): pairs/max overlap=(60, 0.0)
+  (125.0, 95.0, -65.0): pairs/max overlap=(60, 0.0)
+  (125.0, 95.0, 65.0): pairs/max overlap=(60, 0.0)
+[32;1m
+*******************************************************************
+******        Statistics on Transfer (Write)                 ******[0m
+[32;1m
+*******************************************************************
+******        Transfer Mode = 0  I.E.  As Is       ******[0m
+[32;1m******        Transferring Shape, ShapeType = 0                      ******[0m
+[32;1m** WorkSession : Sending all data[0m
+[32;1m Step File Name : /mnt/data/CADWorkbench_S37_Cartesian_Machine_33_Solids.step(12605 ents)  Write  Done[0m
+PASS STEP reimport: 33 valid solids
+PASS (200, 180, 160, 50, 0.25): 24 definitions, 72 operations, 33 solids, analytical volumes
+  (0, 0, 0): pairs/max overlap=(60, 0.0)
+  (-52.0, -42.0, -32.0): pairs/max overlap=(60, 0.0)
+  (-52.0, -42.0, 32.0): pairs/max overlap=(60, 0.0)
+  (-52.0, 42.0, -32.0): pairs/max overlap=(60, 0.0)
+  (-52.0, 42.0, 32.0): pairs/max overlap=(60, 0.0)
+  (52.0, -42.0, -32.0): pairs/max overlap=(60, 0.0)
+  (52.0, -42.0, 32.0): pairs/max overlap=(60, 0.0)
+  (52.0, 42.0, -32.0): pairs/max overlap=(60, 0.0)
+  (52.0, 42.0, 32.0): pairs/max overlap=(60, 0.0)
+PASS (650, 600, 500, 100, 0.05): 24 definitions, 72 operations, 33 solids, analytical volumes
+  (0, 0, 0): pairs/max overlap=(60, 0.0)
+  (-252.0, -227.0, -177.0): pairs/max overlap=(60, 0.0)
+  (-252.0, -227.0, 177.0): pairs/max overlap=(60, 0.0)
+  (-252.0, 227.0, -177.0): pairs/max overlap=(60, 0.0)
+  (-252.0, 227.0, 177.0): pairs/max overlap=(60, 0.0)
+  (252.0, -227.0, -177.0): pairs/max overlap=(60, 0.0)
+  (252.0, -227.0, 177.0): pairs/max overlap=(60, 0.0)
+  (252.0, 227.0, -177.0): pairs/max overlap=(60, 0.0)
+  (252.0, 227.0, 177.0): pairs/max overlap=(60, 0.0)
+PASS independent nominal Cartesian geometry; native app and continuous path validation pending

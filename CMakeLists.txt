@@ -16,6 +16,33 @@ find_package(OpenCASCADE 8.0.1 REQUIRED CONFIG)
 add_library(cadcore STATIC
     src/core/SceneDocument.h
     src/core/SceneDocument.cpp
+    src/core/RobotArmLayout34.h
+    src/core/IndustrialAssembly34.cpp
+    src/core/IndustrialShaftLayout35.h
+    src/core/IndustrialShaft35.cpp
+    src/core/CartesianMachine37.h
+    src/core/IndustrialRobot38.h
+    src/core/LinearStockPlan39.h
+    src/core/BridgeGantry40.h
+    src/core/IndustrialDesign41.h
+    src/core/RobotPoseIK39.h
+    src/core/RobotPoseScene39.cpp
+    src/core/EngineeringEquation39.h
+    src/core/EngineeringEquationScene39.cpp
+    src/core/IndustrialLinearStage36.h
+    src/core/IndustrialLinearStage36.cpp
+    # Sprint 25: source-only engineering workflow integration, native build pending.
+    src/core/ArticulatedPathNarrowPhase.h
+    src/core/ArticulatedExactSceneAdapter.h
+    src/core/ArticulatedExactSceneAdapter.cpp
+    src/core/PersistentTopologyRevisionLedger.h
+    src/core/DrawingFabricationTrace.h
+    src/core/DrawingFabricationSceneAdapter.h
+    src/core/DrawingFabricationSceneAdapter.cpp
+    src/core/AssemblyConfigurationSafetyMatrix.h
+    src/core/DocumentRecoveryCheckpointPolicy.h
+    src/core/DocumentRecoveryCheckpoint.h
+    src/core/DocumentRecoveryCheckpoint.cpp
     src/core/AdaptiveMotionScan.h
     src/core/SimultaneousProximity.h
     src/core/MotionSweptClearance.h
@@ -76,6 +103,114 @@ add_library(cadcore STATIC
     src/core/GuidedEngineeringStudies.h
     src/core/GuidedEngineeringStudies.cpp
     src/core/FeatureDependencyPlan.h
+    src/core/FeatureRebuildTransaction.h
+    src/core/HolePatternToleranceReview.h
+    src/core/DrawingReviewGate.h
+    src/core/BendProcessPlanner.h
+    src/core/ThermalAssemblyFitReview.h
+    # Sprint 21: revision-aware shop change reviews and continuous motion risk.
+    src/core/ProductionChangeImpact.h
+    src/core/ProductionChangeSceneAdapter.h
+    src/core/ProductionChangeSceneAdapter.cpp
+    src/core/AssemblyTrajectoryRisk.h
+    src/core/AssemblyTrajectorySceneAdapter.h
+    src/core/AssemblyTrajectorySceneAdapter.cpp
+    src/core/ProductionWorkOrderGate.h
+    # Sprint 22 source-only: native adapters and rollback-safe engineering gates.
+    src/core/DetachedFeatureArtifactBuild.h
+    src/core/DetachedOcctFeatureRebuild.h
+    src/core/DetachedOcctFeatureRebuild.cpp
+    # Sprint 24: read-only exact rigid-transfer narrow phase.
+    src/core/RigidTransferNarrowPhase.h
+    src/core/RigidTransferSceneAdapter.h
+    src/core/RigidTransferSceneAdapter.cpp
+    src/core/ReviewedFeatureCommitPolicy.h
+    src/core/ReviewedFeatureCommit.h
+    src/core/ReviewedFeatureCommit.cpp
+    # Sprint 26: real document review/commit session with matching preview.
+    src/core/FeatureEditSessionPolicy.h
+    src/core/FeatureEditReviewSession.h
+    src/core/FeatureEditReviewSession.cpp
+    # Sprint 28: multi-stage OCCT lineage, causal failure diagnostics and
+    # cross-discipline revision review. Native compile remains deferred.
+    src/core/TopologyLineageReview.h
+    # Sprint 29: three-witness OCCT lineage + complete articulated joint poses.
+    # Sprint 30: saved constraint reviews, manual OCCT re-selection,
+    # associative drawing / multi-flange review, bounded rebuild and journal.
+    src/core/IncrementalRegeneration30.h
+    src/core/RevisionJournal30.h
+    src/core/SheetMetalWorkflow30.h
+    src/core/DrawingReassociation30.h
+    src/core/SavedEngineeringWorkflows30.h
+    src/core/SavedEngineeringWorkflows30.cpp
+    src/core/ManualTopologyReselect30.h
+    src/core/ManualTopologyReselect30.cpp
+    src/core/SceneRecoveryJournal30.h
+    src/core/SceneRecoveryJournal30.cpp
+    src/core/LargeDocumentLoadPolicy30.h
+    src/core/LargeDocumentLoadPreflight30.h
+    src/core/LargeDocumentLoadPreflight30.cpp
+    # Sprint 31: reviewed OCCT feature-reference edits and detached autosave.
+    src/core/AtomicRegeneration31.h
+    src/core/DrawingCascade31.h
+    src/core/AutosavePolicy31.h
+    src/core/AutosaveJournal31.h
+    src/core/ReviewedTopologyCommit31.h
+    src/core/ReviewedTopologyCommit31.cpp
+    src/core/DetachedAutosave31.h
+    src/core/DetachedAutosave31.cpp
+    # Sprint 32: verified recovery browser and new-directory restoration.
+    src/core/RecoveryCatalog32.h
+    src/core/SceneRecoveryBrowser32.h
+    src/core/SceneRecoveryBrowser32.cpp
+    src/core/MultiWitnessLineage29.h
+    src/core/OcctMultiWitnessAdapter29.h
+    src/core/OcctMultiWitnessAdapter29.cpp
+    src/core/AssemblyJointPosePlanner29.h
+    src/core/EngineeringRevisionChain29.h
+    src/core/ArticulatedPoseSceneBridge29.h
+    src/core/ArticulatedPoseSceneBridge29.cpp
+    src/core/EngineeringHistorySceneAdapter29.h
+    src/core/EngineeringHistorySceneAdapter29.cpp
+    src/core/OcctTopologyLineageAdapter.h
+    src/core/OcctTopologyLineageAdapter.cpp
+    src/core/DependencyRepairAdvisor.h
+    src/core/RebuildFailureSceneAdapter.h
+    src/core/RebuildFailureSceneAdapter.cpp
+    src/core/EngineeringRevisionCascade.h
+    src/core/EngineeringChangeGate.h
+    src/core/EngineeringRevisionSceneAdapter.h
+    src/core/EngineeringRevisionSceneAdapter.cpp
+    # Sprint 27: actual multi-sketch OCCT rebuild + review gate (native build pending).
+    src/core/SketchTopologyRevisionPolicy.h
+    src/core/SketchBatchReviewPolicy.h
+    src/core/ReviewedSketchBatch.h
+    src/core/ReviewedSketchBatch.cpp
+    src/core/SketchDimensionBatch.h
+    src/core/SketchDimensionBatch.cpp
+    # Sprint 26: all-solid pair completeness review for exact articulated motion.
+    src/core/CompleteAssemblyMotionPolicy.h
+    src/core/CompleteAssemblyMotionReview.h
+    src/core/CompleteAssemblyMotionReview.cpp
+    # Sprint 26: verified saved checkpoint restoration to a NEW directory only.
+    src/core/RecoveryRestorePolicy.h
+    src/core/RecoveryRestore.h
+    src/core/RecoveryRestore.cpp
+    src/core/ArticulatedMotionSafetyGate.h
+    src/core/ArticulatedMotionSceneAdapter.h
+    src/core/ArticulatedMotionSceneAdapter.cpp
+    src/core/ManufacturingReleaseReview.h
+    src/core/ManufacturingReleaseSceneAdapter.h
+    src/core/ManufacturingReleaseSceneAdapter.cpp
+    # Sprint 24: audited change-preflight and exact old/current binding.
+    src/core/RevisionEvidenceBinding.h
+    src/core/ChangeReleasePreflight.h
+    src/core/ChangeReleaseScenePreview.h
+    src/core/ChangeReleaseScenePreview.cpp
+    src/core/ChangeHandoffGate.h
+    src/core/ChangeHandoffSceneAdapter.h
+    src/core/ChangeHandoffSceneAdapter.cpp
+    src/core/ConfigurationReleaseMatrix.h
     src/core/FeatureDependencyPlan.cpp
     src/core/FeatureRebuildDiagnostics.h
     src/core/ReferenceRouteConsensus.h

@@ -1,5 +1,6 @@
 #pragma once
 #include <QString>
+#include <QByteArray>
 
 namespace cad {
 class SceneDocument;
@@ -22,3 +23,12 @@ bool createManufacturingHandoff(const SceneDocument& document,
         const QString& destinationParent,ManufacturingHandoffResult* result,
         QString* error=nullptr);
 } // namespace cad
+
+namespace cad {
+// Internal conservative handoff extension: includes a separately prepared
+// UNISSUED engineering-review JSON in the same signed inventory. Does not
+// imply any manufacturing authorization. Callers must validate evidence.
+bool createManufacturingHandoffWithReview(const SceneDocument& document,
+    const QString& destinationParent,const QByteArray& unissuedReviewManifest,
+    ManufacturingHandoffResult* result,QString* error=nullptr);
+}

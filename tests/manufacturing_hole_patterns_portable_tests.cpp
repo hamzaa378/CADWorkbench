@@ -35,6 +35,47 @@ int main(){try{
     check(!boltCircle(0,0,1,4,-2,0,&result,&reason),"negative PCD");
     check(!boltCircle(0,0,1,4,20,361,&result,&reason),"angle range");
     check(!boltCircle(0,0,1,4,20,0,nullptr,&reason),"null destination");
+    // Sprint 19: verify physical plate web, edge and fixture keep-out margins.
+    const std::vector<Point2> plate{{-20,-20},{20,-20},{20,20},{-20,20}};
+    PatternClearance screen;
+    check(grid(0,0,1,2,2,10,10,0,&result,&reason),"inspection grid generated");
+    check(inspectPatternOnPlate(result,1,plate,{},2,3,1,&screen,&reason),"plate grid screened");
+    check(screen.accepted&&screen.rejectedEdges==0&&screen.rejectedPairs==0,
+          "good shop pattern unexpectedly rejected");
+    check(std::abs(screen.minimumEdgeLigamentMm-14)<1e-8,"plate edge ligament computed");
+    check(std::abs(screen.minimumHoleWebMm-8)<1e-8,"nearest bore web computed");
+    check(inspectPatternOnPlate(result,1,plate,{{{5,5},1}},2,3,1,&screen,&reason),
+          "keep-out screening rejected valid input");
+    check(!screen.accepted&&screen.rejectedKeepOuts==1&&
+          std::abs(screen.minimumKeepOutGapMm+2)<1e-8,"fixture exclusion not detected");
+    check(inspectPatternOnPlate(result,1,plate,{},15,9,1,&screen,&reason),
+          "screening reported shop failure as malformed geometry");
+    check(!screen.accepted&&screen.rejectedEdges==4&&screen.rejectedPairs==4,
+          "shop web and edge failures not counted separately");
+    check(inspectPatternOnPlate({{0,0},{25,0}},1,plate,{},0,0,0,&screen,&reason),
+          "out-of-plate center should be a disposition, not a structural error");
+    check(!screen.accepted&&screen.rejectedEdges==1&&
+          screen.minimumEdgeLigamentMm<0,"outside material was allowed");
+    const auto before=screen;
+    check(!inspectPatternOnPlate({{0,0}},1,{{0,0},{20,20},{0,20},{20,0}},
+          {},1,1,1,&screen,&reason),"self intersecting plate accepted");
+    check(screen.accepted==before.accepted&&screen.rejectedEdges==before.rejectedEdges,
+          "invalid plate modified caller report");
+    check(!inspectPatternOnPlate({{0,0}},1,plate,{{{0,0},-1}},0,0,0,&screen,&reason),
+          "negative fixture exclusion radius accepted");
+    check(!inspectPatternOnPlate({{NAN,0}},1,plate,{},0,0,0,&screen,&reason),
+          "nonfinite hole accepted");
+    check(!inspectPatternOnPlate({{0,0}},1,plate,{},0,0,0,nullptr,&reason),
+          "missing inspection output accepted");
+    // Concave plates must be checked by point-in-polygon, not just bounds.
+    const std::vector<Point2> concave{{0,0},{20,0},{20,5},{5,5},{5,20},{0,20}};
+    check(inspectPatternOnPlate({{16,16}},1,concave,{},0,0,0,&screen,&reason),
+          "concave plate screening malformed");
+    check(!screen.accepted&&screen.rejectedEdges==1,"concave notch allowed an outside bore");
+    const std::vector<Point2> plateClockwise{{-20,-20},{-20,20},{20,20},{20,-20}};
+    check(inspectPatternOnPlate({{0,0}},1,plateClockwise,{},0,0,0,&screen,&reason),
+          "clockwise plate polygon rejected");
+    check(screen.accepted,"clockwise plate containment failed");
     std::cout<<assertions<<" manufacturing hole pattern assertions passed\n";
     return 0;
 } catch(const std::exception& exception){std::cerr<<"FAIL "<<exception.what()<<'\n';return 1;}}

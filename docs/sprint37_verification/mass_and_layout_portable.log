@@ -1,0 +1,3 @@
+PASS cartesian_machine_37_portable_tests.cpp
+26817 Cartesian layout, FK, inverse-coordinate and drive sizing checks PASS
+PASS: 1 portable C++ regression executables

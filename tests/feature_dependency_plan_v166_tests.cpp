@@ -231,7 +231,66 @@ void causalRebuildDiagnostics(){
     check(plan.reused==4,"Source-only features should not be invalidated by unrelated base revision");
 }
 
+void rebuildWaveScheduling(){
+    using namespace cad::dependency;
+    const std::vector<FeatureRecord> graph={
+        make("left","Extrude",{"@source:left"}),
+        make("right","Extrude",{"@source:right"}),
+        make("leftHole","Cut",{"left"}),
+        make("rightHole","Cut",{"right"}),
+        make("union","Fuse",{"leftHole","rightHole"}),
+        make("finish","Fillet",{"union"})};
+    std::vector<SourceRevision> oldSources={{"left","v1"},{"right","v1"}};
+    auto newSources=oldSources;
+    newSources[0].geometryRevision="v2";
+    ReusePlan reuse;RebuildSchedule schedule;
+    std::string err;
+    check(planReuseAndScheduleWithSources(graph,graph,{true,true,true,true,true,true},
+              "base","base",oldSources,newSources,&reuse,&schedule,&err),
+          "Independent sketch revision scheduling rejected");
+    expect(reuse,{-1,1,-1,3,-1,-1});
+    check(schedule.scheduled==4&&schedule.reusable==2&&schedule.waves.size()==4,
+          "Wrong selective rebuild count or depth");
+    check(schedule.waves[0].featureIds==std::vector<std::string>{"left"},"Wrong first wave");
+    check(schedule.waves[1].featureIds==std::vector<std::string>{"leftHole"},"Wrong second wave");
+    check(schedule.waves[2].featureIds==std::vector<std::string>{"union"},"Join missing from wave 3");
+    check(schedule.waves[3].featureIds==std::vector<std::string>{"finish"},"Finish missing from wave 4");
+    check(schedule.maximumParallelWidth==1,"Unexpected wave parallel width");
+    auto saved=schedule;
+    ReusePlan savedPlan=reuse;
+    check(!planReuseAndScheduleWithSources(graph,graph,{true},
+              "base","base",oldSources,newSources,&reuse,&schedule,&err),
+          "Invalid cache availability was allowed");
+    check(reuse.previousIndex==savedPlan.previousIndex&&
+          schedule.waves.size()==saved.waves.size(),"Rejected planning mutated results");
+    auto changed=graph;changed[0].parameters[0].second+=2;
+    changed[1].parameters[0].second+=3;
+    check(planReuseAndScheduleWithSources(graph,changed,{true,true,true,true,true,true},
+              "base","base",oldSources,oldSources,&reuse,&schedule,&err),
+          "Parallel branch changes rejected");
+    check(schedule.scheduled==6&&schedule.waves.size()==4&&
+          schedule.maximumParallelWidth==2,"Independent branches not scheduled in parallel");
+    check(schedule.waves[0].featureIds==std::vector<std::string>({"left","right"}),
+          "Independent roots not in first batch");
+    check(schedule.waves[1].featureIds==std::vector<std::string>({"leftHole","rightHole"}),
+          "Independent cuts not in second batch");
+    check(schedule.waves[2].featureIds==std::vector<std::string>({"union"}),
+          "Join must await both branches");
+    check(planReuseAndScheduleWithSources(graph,graph,{true,true,true,true,true,true},
+              "base","base",oldSources,oldSources,&reuse,&schedule,&err),
+          "Fully cached schedule rejected");
+    check(schedule.waves.empty()&&schedule.scheduled==0&&schedule.reusable==6,
+          "Fully cached graph scheduled unnecessary work");
+    check(!planReuseAndScheduleWithSources(graph,graph,{true,true,true,true,true,true},
+              "base","base",oldSources,oldSources,nullptr,&schedule,&err),
+          "Null plan output accepted");
+    check(!planReuseAndScheduleWithSources(graph,graph,{true,true,true,true,true,true},
+              "base","base",oldSources,oldSources,&reuse,nullptr,&err),
+          "Null schedule output accepted");
+    check(schedule.waves.empty(),"Null destination mutated old schedule");
+}
+
 int main(){
-    try{validity();branches();sourceRevisions();externalSources();stress();causalRebuildDiagnostics();std::cout<<"PASS: "<<checks<<" sparse graph planning checks\n";return 0;}
+    try{validity();branches();sourceRevisions();externalSources();stress();causalRebuildDiagnostics();rebuildWaveScheduling();std::cout<<"PASS: "<<checks<<" sparse graph planning checks\n";return 0;}
     catch(const std::exception& e){std::cerr<<"FAIL check "<<checks<<": "<<e.what()<<'\n';return 1;}
 }

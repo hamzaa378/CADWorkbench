@@ -1,0 +1,184 @@
+{
+  "checkpoint": "v1.70.0-s41-hf1-s44-verified",
+  "verification_date": "2026-11-27",
+  "source_manifest_sha256": "f5a858233b6ad79388165f7d39de4a2670f51aa7ee8523836526464806e13b8d",
+  "historical_verified_executable_sha256": "4dfb052aae84acee7f8ef339705bf76738e3e0519cbc1e86cedda48ee04a1794",
+  "native_gate": {
+    "schema": "cadworkbench-s41-native-v1",
+    "hotfix": "HF1",
+    "generator": "Visual Studio 18 2026",
+    "nativeConfigure": "PASS",
+    "nativeBuild": "PASS",
+    "nativeCTest": "PASS",
+    "ctestCount": 130
+  },
+  "s43": {
+    "basis": "operator supplied successful aggregate console output; only selected raw archives independently inspected",
+    "passing": 160,
+    "expected": 160,
+    "missing": 0,
+    "rejected_runs": 0
+  },
+  "s44": {
+    "basis": "uploaded all-run archive inspected; previous Windows run, not a new build",
+    "archive_sha256": "16ef42688fc56532cb8de8fcac0e24d62b9c2ccf507c9b3061e67309ec8173a5",
+    "counts": {
+      "PASS": 36
+    },
+    "probes": [
+      {
+        "id": "p_s18_001_p_engineering_dimensions",
+        "status": "PASS"
+      },
+      {
+        "id": "p_s18_037_p_history_reload_edit",
+        "status": "PASS"
+      },
+      {
+        "id": "p_s18_021_p_hole_and_persistence",
+        "status": "PASS"
+      },
+      {
+        "id": "p_s18_029_p_blind_hole",
+        "status": "PASS"
+      },
+      {
+        "id": "a_s18_056_a_rigid_joint_parent_link",
+        "status": "PASS"
+      },
+      {
+        "id": "a_s18_051_a_component_reload",
+        "status": "PASS"
+      },
+      {
+        "id": "a_s18_045_a_component_occurrence",
+        "status": "PASS"
+      },
+      {
+        "id": "a_s18_062_a_revolute_motion",
+        "status": "PASS"
+      },
+      {
+        "id": "a_s18_076_a_prismatic_translation",
+        "status": "PASS"
+      },
+      {
+        "id": "a_s18_070_a_motion_undo_redo",
+        "status": "PASS"
+      },
+      {
+        "id": "a_s18_085_a_linear_occurrences",
+        "status": "PASS"
+      },
+      {
+        "id": "q_s18_141_q_part_revision",
+        "status": "PASS"
+      },
+      {
+        "id": "d_s18_117_d_svg_orthographic",
+        "status": "PASS"
+      },
+      {
+        "id": "d_s18_123_d_svg_stale_recheck",
+        "status": "PASS"
+      },
+      {
+        "id": "d_s18_131_d_revision_preservation",
+        "status": "PASS"
+      },
+      {
+        "id": "s_s18_095_s_folded_edit",
+        "status": "PASS"
+      },
+      {
+        "id": "s_s18_089_s_folded_flat_link",
+        "status": "PASS"
+      },
+      {
+        "id": "s_s18_109_s_folded_edit_undo",
+        "status": "PASS"
+      },
+      {
+        "id": "s_s18_103_s_refold_audit_export",
+        "status": "PASS"
+      },
+      {
+        "id": "F_A13_overlap",
+        "status": "PASS"
+      },
+      {
+        "id": "F_A14_clearance",
+        "status": "PASS"
+      },
+      {
+        "id": "I10_frame_stock",
+        "status": "PASS"
+      },
+      {
+        "id": "I07_robot_reject",
+        "status": "PASS"
+      },
+      {
+        "id": "I01_robot_tracks",
+        "status": "PASS"
+      },
+      {
+        "id": "I02_stage_tracks",
+        "status": "PASS"
+      },
+      {
+        "id": "I03_cartesian_tracks",
+        "status": "PASS"
+      },
+      {
+        "id": "I04_bridge_tracks",
+        "status": "PASS"
+      },
+      {
+        "id": "I05_shaft_tracks",
+        "status": "PASS"
+      },
+      {
+        "id": "I06_robot_full_ik",
+        "status": "PASS"
+      },
+      {
+        "id": "I15_robot_multi_axis",
+        "status": "PASS"
+      },
+      {
+        "id": "I08_robot_worksheet",
+        "status": "PASS"
+      },
+      {
+        "id": "I09_bridge_revision",
+        "status": "PASS"
+      },
+      {
+        "id": "I11_transmission",
+        "status": "PASS"
+      },
+      {
+        "id": "I12_stock_csv",
+        "status": "PASS"
+      },
+      {
+        "id": "I13_robot_revision",
+        "status": "PASS"
+      },
+      {
+        "id": "I14_beam_sizing",
+        "status": "PASS"
+      }
+    ],
+    "formal_coverage": {
+      "PARTIAL": 31,
+      "NOT_IMPLEMENTED": 27,
+      "DIRECT_CANDIDATE": 2
+    },
+    "formal_pass": 0,
+    "formal_total": 60
+  },
+  "release_scope": "source checkpoint; no fresh native build in this packaging session; no formal engineering certification",
+  "packaging_note": "Flat repository layout; source_manifest_sha256 identifies the historical HF1 native gate, not the newly generated root manifest. Original manifest and three replaced repository metadata files are archived in docs/hf1_original_metadata. No C++ or CMake source change."
+}

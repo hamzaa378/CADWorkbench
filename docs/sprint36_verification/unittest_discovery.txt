@@ -1,0 +1,14 @@
+..........................................................FAIL: Measurement status must be MEASURED, not approved or unmeasured
+..................................................................................................................................................................s.................s.s.................................................................................................................
+----------------------------------------------------------------------
+Ran 354 tests in 3.226s
+
+OK (skipped=3)
+{
+  "status": "UNISSUED_INDEPENDENT_INSPECTION_REVIEW_REQUIRED",
+  "release_approved": false,
+  "checked_holes": 1,
+  "within_entered_limits": 1,
+  "all_within_entered_limits": true
+}
+PASS: Sprint33 Qt diagnostics source contract (native build not performed)

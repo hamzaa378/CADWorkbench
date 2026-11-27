@@ -5401,6 +5401,26 @@ void testCoordinatedParametricBatchV170(){
             "rejected coordinated edit partly committed a source body");
 }
 
+void testEngineeringEquationWorksheet39(){
+    cad::SceneDocument d;QString error,report,fingerprint;
+    require(d.addParametricRectangularExtrusion(40,30,10,&error),"worksheet first part");const QString a=d.parts().last().id;
+    require(d.addParametricRectangularExtrusion(30,40,12,&error),"worksheet second part");const QString b=d.parts().last().id;
+    require(d.addLinkedBooleanBody(cad::BooleanOp::Fuse,a,b,&error),"worksheet linked descendant");const QString linked=d.parts().last().id;
+    const auto before=d.designGeometryFingerprint(),token=d.find(linked)->geometryToken;
+    const QVector<cad::EngineeringEquationRow39> rows{{"p_a",a,"width","60 mm"},{"p_b",b,"height","p_a + 5 mm"}};
+    require(d.previewEngineeringEquations39(rows,&report,&fingerprint,&error)&&report.contains("Total rebuilt")&&d.designGeometryFingerprint()==before,"worksheet preview is detached");
+    auto invalid=rows;invalid[1].expression="p_b+1 mm";const auto oldReport=report,oldFingerprint=fingerprint;
+    require(!d.previewEngineeringEquations39(invalid,&report,&fingerprint,&error)&&report==oldReport&&fingerprint==oldFingerprint,"invalid worksheet preserves review outputs");
+    auto changed=rows;changed[1].expression="80 mm";
+    require(!d.applyEngineeringEquations39(changed,fingerprint,&error)&&d.designGeometryFingerprint()==before,"edited recipe must not use old review token");
+    require(d.applyEngineeringEquations39(rows,fingerprint,&error)&&d.namedParameters(a).value("width")==60&&d.namedParameters(b).value("height")==65&&d.find(linked)->geometryToken!=token,"worksheet multi-body rebuild");
+    require(!d.applyEngineeringEquations39(rows,fingerprint,&error),"stale reviewed revision rejected");
+    require(d.undo()&&d.designGeometryFingerprint()==before&&d.find(linked)->geometryToken==token,"worksheet one-step undo");
+    require(d.redo()&&d.namedParameters(b).value("height")==65,"worksheet redo");
+    require(d.previewEngineeringEquations39(rows,&report,&fingerprint,&error)&&report.contains("No numeric change"),"worksheet no-op preview");const auto rev=d.documentRevisionSerial();
+    require(d.applyEngineeringEquations39(rows,fingerprint,&error)&&d.documentRevisionSerial()==rev,"worksheet no-op commit");
+}
+
 void testParametricFoundation() {
     QString error;QTemporaryDir dir;require(dir.isValid(),"Parametric test folder failed");
     cad::SceneDocument doc;
@@ -8584,7 +8604,7 @@ int main(int argc,char** argv) {
         if(argc==2&&std::string(argv[1])=="--stl-mesh-import") { testStlMeshImport(); std::cout<<"PASS: "<<checks<<" STL mesh-import assertions\n"; return 0; }
         if(argc==2&&std::string(argv[1])=="--iges-exchange") { testIgesExchange(); std::cout<<"PASS: "<<checks<<" IGES exchange assertions\n"; return 0; }
         if(argc==2&&std::string(argv[1])=="--obj-mesh-import") { testObjMeshImport(); std::cout<<"PASS: "<<checks<<" OBJ mesh-import assertions\n"; return 0; }
-        if(argc==2&&std::string(argv[1])=="--parametric-foundation") { testCoordinatedDimensionSuppressionV170(); testCoordinatedParametricBatchV170(); testParametricFoundation(); testV170Rc4ParametricFormulas(); testV170Rc5NativeConfigurations(); std::cout<<"PASS: "<<checks<<" parametric-foundation assertions\n"; return 0; }
+        if(argc==2&&std::string(argv[1])=="--parametric-foundation") { testCoordinatedDimensionSuppressionV170(); testCoordinatedParametricBatchV170(); testParametricFoundation(); testEngineeringEquationWorksheet39(); testV170Rc4ParametricFormulas(); testV170Rc5NativeConfigurations(); std::cout<<"PASS: "<<checks<<" parametric-foundation assertions\n"; return 0; }
         if(argc==2&&std::string(argv[1])=="--parametric-links") { testParametricLinks(); std::cout<<"PASS: "<<checks<<" parametric-link assertions\n"; return 0; }
         if(argc==2&&std::string(argv[1])=="--parametric-blind-hole") { testParametricBlindHolePattern(); testCoordinatedFeatureSuppressionBatch(); testParametricBlindHole(); std::cout<<"PASS: "<<checks<<" parametric-blind-hole assertions\n"; return 0; }
         if(argc==2&&std::string(argv[1])=="--parametric-feature-suppression") { testParametricFeatureSuppression(); std::cout<<"PASS: "<<checks<<" parametric-feature-suppression assertions\n"; return 0; }

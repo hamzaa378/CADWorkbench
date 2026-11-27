@@ -77,9 +77,10 @@ bool stageFile(QDir staging,const QString& name,QVector<FileEntry>* inventory,QS
 }
 }
 
-bool createManufacturingHandoff(const SceneDocument& document,
+namespace {
+bool performManufacturingHandoff(const SceneDocument& document,
         const QString& destinationParent,ManufacturingHandoffResult* result,
-        QString* error){
+        const QByteArray* reviewManifest,QString* error){
     const auto fail=[&](const QString& message){if(error)*error=message;return false;};
     if(!result)return fail("A handoff result pointer is required.");
     if(document.path().isEmpty()||document.dirty())
@@ -271,12 +272,24 @@ bool createManufacturingHandoff(const SceneDocument& document,
     if(!writeBytes(staged.filePath("READ_ME_BEFORE_FABRICATION.txt"),readme,&issue)||
        !stageFile(staged,"READ_ME_BEFORE_FABRICATION.txt",&entries,&issue))return fail(issue);
 
+    if(reviewManifest){
+        QJsonParseError parseError;
+        const QJsonDocument reviewed=QJsonDocument::fromJson(*reviewManifest,&parseError);
+        if(parseError.error!=QJsonParseError::NoError||!reviewed.isObject()||
+           reviewed.object().value(QStringLiteral("status")).toString()!=QStringLiteral("UNISSUED_REVIEW_ONLY")||
+           reviewed.object().value(QStringLiteral("ready_for_independent_review")).toBool()!=true)
+            return fail("Invalid or blocked unissued engineering review manifest.");
+        if(!writeBytes(staged.filePath("engineering_review_UNISSUED.json"),*reviewManifest,&issue)||
+           !stageFile(staged,"engineering_review_UNISSUED.json",&entries,&issue))return fail(issue);
+    }
     QJsonArray files;
     for(const FileEntry& entry:entries){
         QJsonObject item;item.insert("path",entry.name);item.insert("bytes",entry.bytes);
         item.insert("sha256",entry.digest);files.append(item);
     }
     QJsonObject manifest;
+    manifest.insert("engineering_review_evidence",reviewManifest?
+        QStringLiteral("UNISSUED_PRECHECK_ONLY"):QStringLiteral("NOT_SUPPLIED"));
     manifest.insert("schema_version",2);
     manifest.insert("application","CADWorkbench");
     manifest.insert("status","UNISSUED_REVIEW_REQUIRED");
@@ -318,5 +331,16 @@ bool createManufacturingHandoff(const SceneDocument& document,
     *result=ready;
     if(error)error->clear();
     return true;
+}
+ } // namespace
+bool createManufacturingHandoff(const SceneDocument& document,
+        const QString& destinationParent,ManufacturingHandoffResult* result,
+        QString* error){
+    return performManufacturingHandoff(document,destinationParent,result,nullptr,error);
+}
+bool createManufacturingHandoffWithReview(const SceneDocument& document,
+        const QString& destinationParent,const QByteArray& unissuedReviewManifest,
+        ManufacturingHandoffResult* result,QString* error){
+    return performManufacturingHandoff(document,destinationParent,result,&unissuedReviewManifest,error);
 }
 } // namespace cad

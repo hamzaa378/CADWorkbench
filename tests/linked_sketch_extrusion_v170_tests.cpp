@@ -1,4 +1,8 @@
 #include "core/SceneDocument.h"
+#include "core/ReviewedSketchBatch.h"
+#include "core/DocumentRecoveryCheckpoint.h"
+#include "core/RecoveryRestore.h"
+#include "core/SketchDimensionBatch.h"
 #include <BRepBndLib.hxx>
 #include <Bnd_Box.hxx>
 #include <BRepGProp.hxx>
@@ -395,13 +399,207 @@ void bossPersistence(){
     ensure(reopened.undo(),"Undo after reopening additive boss failed");
     closeTo(volume(reopened,result),1740,"Undo did not restore saved boss geometry");
 }
+// Sprint 27: Native Windows OCCT integration cases run within the EXISTING
+// registered linked-sketch CTest executables. No new CTest registrations are
+// needed; these tests are not verified until the deferred native build.
+void reviewedSketchBatchOperations(){
+    cad::SceneDocument scene;QString issue;
+    ensure(scene.addConstrainedPolygonExtrusion(rectangle(10),boundary(),10,&issue),
+           "S27 first constrained sketch fixture failed");
+    const QString a=scene.parts().last().id;
+    ensure(scene.addLinkedSketchExtrusion(a,5,8,&issue),"S27 linked descendant fixture failed");
+    const QString descendant=scene.parts().last().id;
+    ensure(scene.addConstrainedPolygonExtrusion(rectangle(8),boundary(),10,&issue),
+           "S27 second independent constrained sketch fixture failed");
+    const QString b=scene.parts().last().id;
+    cad::SketchExtrusionRevision first{rectangle(12),boundary(),10,{}};
+    cad::SketchExtrusionRevision second{rectangle(9),boundary(),10,{}};
+    const QMap<QString,cad::SketchExtrusionRevision> edits{{a,first},{b,second}};
+    const QString before=scene.designGeometryFingerprint();
+    const auto previousA=scene.find(a)->geometryToken;
+    const auto previousB=scene.find(b)->geometryToken;
+    cad::SketchBatchReviewSession review;
+    ensure(cad::prepareReviewedSketchBatch(scene,edits,&review,&issue),
+           "S27 review preview failed");
+    ensure(scene.designGeometryFingerprint()==before,"S27 preview mutated live geometry");
+    ensure(scene.find(a)->geometryToken==previousA&&scene.find(b)->geometryToken==previousB,
+           "S27 preview changed source body tokens");
+    auto invalid=edits;invalid[b].depthMm=-2;
+    cad::SketchBatchCommitReceipt refused;
+    ensure(!cad::commitReviewedSketchBatch(scene,invalid,review,{},{},{},&refused,&issue),
+           "S27 stale sketch proposal was accepted");
+    ensure(scene.designGeometryFingerprint()==before,"S27 stale proposal corrupted geometry");
+    cad::SketchBatchCommitReceipt accepted;
+    ensure(cad::commitReviewedSketchBatch(scene,edits,review,{},{},{},&accepted,&issue),
+           "S27 atomic multi-root sketch commit failed");
+    closeTo(volume(scene,a),1200,"S27 source A did not recompute");
+    closeTo(volume(scene,b),900,"S27 source B did not recompute");
+    closeTo(volume(scene,descendant),600,"S27 linked descendant did not recompute");
+    ensure(accepted.changedBodies.contains(a)&&accepted.changedBodies.contains(b)&&
+           accepted.changedBodies.contains(descendant),"S27 impact report omitted rebuilt body");
+    ensure(scene.undo(),"S27 atomic Undo failed");
+    closeTo(volume(scene,a),1000,"S27 one undo did not restore source A");
+    closeTo(volume(scene,b),800,"S27 one undo did not restore source B");
+    closeTo(volume(scene,descendant),500,"S27 one undo did not restore descendant");
+    ensure(scene.redo(),"S27 atomic Redo failed");
+    closeTo(volume(scene,a),1200,"S27 Redo source A mismatch");
+    closeTo(volume(scene,descendant),600,"S27 Redo descendant mismatch");
+    auto broken=edits;
+    broken[a].sketch.segments[0].endPointId="c"; // same IDs, different topology
+    cad::SketchBatchReviewSession brokenReview;
+    ensure(!cad::prepareReviewedSketchBatch(scene,broken,&brokenReview,&issue),
+           "S27 topology split/reattachment accepted without review");
+}
+void reviewedSketchBatchPersistence(){
+    cad::SceneDocument scene;QString issue;
+    ensure(scene.addConstrainedPolygonExtrusion(rectangle(10),boundary(),10,&issue),
+           "S27 persistence source A failed");
+    const QString a=scene.parts().last().id;
+    ensure(scene.addLinkedSketchExtrusion(a,5,8,&issue),"S27 persistence dependent failed");
+    const QString dependent=scene.parts().last().id;
+    ensure(scene.addConstrainedPolygonExtrusion(rectangle(7),boundary(),10,&issue),
+           "S27 persistence source B failed");
+    const QString b=scene.parts().last().id;
+    const QMap<QString,cad::SketchExtrusionRevision> edits{
+        {a,{rectangle(14),boundary(),10,{}}},
+        {b,{rectangle(9),boundary(),10,{}}}};
+    cad::SketchBatchReviewSession review;
+    ensure(cad::prepareReviewedSketchBatch(scene,edits,&review,&issue),
+           "S27 persistence preview failed");
+    cad::SketchBatchCommitReceipt receipt;
+    ensure(cad::commitReviewedSketchBatch(scene,edits,review,{},{},{},&receipt,&issue),
+           "S27 persistence commit failed");
+    QTemporaryDir temp;ensure(temp.isValid(),"S27 temp directory missing");
+    const QString path=temp.path()+"/reviewed-sketch-batch.cadscene";
+    ensure(scene.saveAs(path,&issue),"S27 batch save failed");
+    cad::SceneDocument reopened;
+    ensure(reopened.load(path,&issue),"S27 batch reopen failed");
+    closeTo(volume(reopened,a),1400,"S27 reopened source A mismatched");
+    closeTo(volume(reopened,b),900,"S27 reopened source B mismatched");
+    closeTo(volume(reopened,dependent),700,"S27 reopened descendant mismatched");
+    auto newEdits=edits;
+    newEdits[a].sketch=rectangle(13);
+    newEdits[b].sketch=rectangle(8);
+    cad::SketchBatchReviewSession nextReview;
+    ensure(cad::prepareReviewedSketchBatch(reopened,newEdits,&nextReview,&issue),
+           "S27 reopened document could not prepare edited sketch");
+    ensure(cad::commitReviewedSketchBatch(reopened,newEdits,nextReview,{},{},{},&receipt,&issue),
+           "S27 reopened batch commit failed");
+    closeTo(volume(reopened,dependent),650,"S27 reopened descendant did not rebuild");
+    ensure(reopened.undo(),"S27 reopened document undo failed");
+    closeTo(volume(reopened,dependent),700,"S27 reopened rollback mismatched");
+    ensure(reopened.redo(),"S27 reopened document redo failed");
+    closeTo(volume(reopened,dependent),650,"S27 reopened redo mismatched");
+}
+// A longer sequence tests geometry regeneration and the protected saved-file
+// recovery mechanism without assuming that the undo journal is serialized.
+void reviewedSketchLongHistoryRecovery(){
+    cad::SceneDocument scene;QString error;
+    ensure(scene.addConstrainedPolygonExtrusion(rectangle(10),boundary(),10,&error),
+           "S27 long-history source creation failed");
+    const QString source=scene.parts().last().id;
+    ensure(scene.addLinkedSketchExtrusion(source,5,8,&error),
+           "S27 long-history linked body creation failed");
+    const QString derived=scene.parts().last().id;
+    double previousWidth=10.0;
+    for(int step=0;step<24;++step){
+        const double nextWidth=11.0+step;
+        const QMap<QString,cad::SketchExtrusionRevision> edits{
+            {source,{rectangle(nextWidth),boundary(),10,{}}}};
+        cad::SketchBatchReviewSession session;
+        ensure(cad::prepareReviewedSketchBatch(scene,edits,&session,&error),
+               "S27 long-history detached review failed");
+        cad::SketchBatchCommitReceipt receipt;
+        ensure(cad::commitReviewedSketchBatch(scene,edits,session,{},{},{},&receipt,&error),
+               "S27 long-history commit failed");
+        closeTo(volume(scene,source),nextWidth*100,"S27 long-history root rebuild wrong");
+        closeTo(volume(scene,derived),nextWidth*50,"S27 long-history descendant rebuild wrong");
+        previousWidth=nextWidth;
+    }
+    ensure(scene.undo(),"S27 long-history one-step undo failed");
+    closeTo(volume(scene,derived),(previousWidth-1)*50,"S27 long-history undo wrong");
+    ensure(scene.redo(),"S27 long-history redo failed");
+    closeTo(volume(scene,derived),previousWidth*50,"S27 long-history redo wrong");
+    QTemporaryDir folder;ensure(folder.isValid(),"S27 long-history temp folder failed");
+    const QString saved=folder.path()+"/long-feature-history.cadscene";
+    ensure(scene.saveAs(saved,&error),"S27 long-history save failed");
+    QByteArray checkpoint;
+    ensure(cad::createSavedSceneRecoveryCheckpoint(scene,folder.path()+"/checkpoints",
+            &checkpoint,&error),"S27 verified saved recovery snapshot failed");
+    auto laterSketch=rectangle(39);
+    const QMap<QString,cad::SketchExtrusionRevision> later{
+        {source,{laterSketch,boundary(),10,{}}}};
+    cad::SketchBatchReviewSession newReview;
+    ensure(cad::prepareReviewedSketchBatch(scene,later,&newReview,&error),
+           "S27 post-checkpoint change preview failed");
+    cad::SketchBatchCommitReceipt laterReceipt;
+    ensure(cad::commitReviewedSketchBatch(scene,later,newReview,{},{},{},&laterReceipt,&error),
+           "S27 post-checkpoint change commit failed");
+    QByteArray restoredReceipt;
+    const QString dest=folder.path()+"/recovery-output";
+    ensure(cad::restoreSavedSceneCheckpointToNewDirectory(checkpoint,dest,
+            &restoredReceipt,&error),"S27 checkpoint restoration failed");
+    cad::SceneDocument restored;
+    ensure(restored.load(dest+"/RecoveredDesign.cadscene",&error),
+           "S27 restored saved design could not reopen");
+    closeTo(volume(restored,source),previousWidth*100,"S27 restored root mismatch");
+    closeTo(volume(restored,derived),previousWidth*50,"S27 restored linked body mismatch");
+    closeTo(volume(scene,derived),1950,"S27 active document overwritten by recovery");
+}
+// A fully constrained dimension change uses SketchSolver, not direct XY
+// coordinate rewriting, before the same reviewed batch commit.
+void reviewedSketchConstraintDimensions(){
+    using cad::SketchConstraint;
+    using cad::SketchConstraintType;
+    cad::SketchModel constrained=rectangle(10);
+    SketchConstraint fixed;fixed.type=SketchConstraintType::FixedPoint;
+    fixed.pointA="a";fixed.fixedX=0;fixed.fixedY=0;
+    const auto segment=[&](SketchConstraintType type,const QString& a,const QString& b=QString()){
+        SketchConstraint c;c.type=type;c.segmentA=a;c.segmentB=b;return c;
+    };
+    SketchConstraint width;width.type=SketchConstraintType::Distance;
+    width.pointA="a";width.pointB="b";width.value=10;
+    SketchConstraint height=width;height.pointA="b";height.pointB="c";
+    constrained.constraints={fixed,segment(SketchConstraintType::Horizontal,"e1"),
+        segment(SketchConstraintType::Vertical,"e2"),
+        segment(SketchConstraintType::Parallel,"e1","e3"),
+        segment(SketchConstraintType::Perpendicular,"e1","e4"),
+        segment(SketchConstraintType::EqualLength,"e1","e3"),width,height};
+    cad::SceneDocument scene;QString error;
+    ensure(scene.addConstrainedPolygonExtrusion(constrained,boundary(),10,&error),
+           "S27 dimensioned source extrusion failed");
+    const QString id=scene.parts().last().id;
+    ensure(scene.addLinkedSketchExtrusion(id,5,8,&error),
+           "S27 dimensioned descendant failed");
+    const QString linked=scene.parts().last().id;
+    QMap<QString,cad::SketchExtrusionRevision> edited;
+    ensure(cad::prepareSketchConstraintDimensionBatch(scene,{{id,{{6,14}}}},&edited,&error),
+           "S27 width dimension did not solve into an edited sketch");
+    ensure(edited.contains(id),"S27 dimension editor lost selected root");
+    cad::SketchBatchReviewSession review;
+    ensure(cad::prepareReviewedSketchBatch(scene,edited,&review,&error),
+           "S27 dimensioned sketch preview failed");
+    cad::SketchBatchCommitReceipt receipt;
+    ensure(cad::commitReviewedSketchBatch(scene,edited,review,{},{},{},&receipt,&error),
+           "S27 width dimension commit failed");
+    closeTo(volume(scene,id),1400,"S27 dimension edit did not rebuild root");
+    closeTo(volume(scene,linked),700,"S27 dimension edit did not rebuild descendant");
+    QMap<QString,cad::SketchExtrusionRevision> rejected;
+    ensure(!cad::prepareSketchConstraintDimensionBatch(scene,{{id,{{6,0}}}},&rejected,&error),
+           "S27 invalid zero dimension was not rejected");
+    closeTo(volume(scene,linked),700,"S27 bad dimension altered linked solid");
+    ensure(scene.undo(),"S27 dimensional sketch undo failed");
+    closeTo(volume(scene,linked),500,"S27 dimension undo mismatch");
+    ensure(scene.redo(),"S27 dimensional sketch redo failed");
+    closeTo(volume(scene,linked),700,"S27 dimension redo mismatch");
+}
 }
 int main(int argc,char** argv){
     QCoreApplication app(argc,argv);
     try{
         const QString mode=argc>1?QString::fromUtf8(argv[1]):QStringLiteral("operations");
-        if(mode=="operations")operations();
-        else if(mode=="persistence")persistence();
+        if(mode=="operations"){operations();reviewedSketchBatchOperations();reviewedSketchConstraintDimensions();}
+        else if(mode=="persistence"){persistence();reviewedSketchBatchPersistence();reviewedSketchLongHistoryRecovery();}
         else if(mode=="retarget")retarget();
         else if(mode=="pocket")pocket();
         else if(mode=="pocket-persistence")pocketPersistence();

@@ -1,3 +1,18 @@
+# Current GitHub package: CADWorkbench Sprint 26
+
+**This is a development source snapshot, not the previous Sprint 14 release.**
+Unzip `CADWorkbench_v170_Sprint26_EngineeringIntegration_GitHub_NoUIAutomation_20261121.zip`.
+Upload the extracted **contents** of its `CADWorkbench` directory as the GitHub
+repository root. The latest scope and verification boundary are in
+`SPRINT26_CONTINUE_HERE.md`. The 13 C++ UI source files preserve Sprint 18;
+new Qt/OpenCascade adapters have **not** been compiled on Windows. Do not
+include local builds, screenshots, private CAD documents or GUI automation.
+
+The historical Sprint 14 instructions below are retained only as a record;
+replace their path and release naming if reusing the Git commands.
+
+---
+
 # Upload CADWorkbench Sprint 14 to GitHub
 
 ## Which files to upload

@@ -1,0 +1,13 @@
+PASS (360, 100, 20, 100, 16, 0.1, 1): 14 definitions, 59 kernel operations, 35 occurrences, all analytical volumes verified
+  offset -107.000 mm: pairs/max overlap=(64, 0.0)
+  offset -53.500 mm: pairs/max overlap=(64, 0.0)
+  offset 0.000 mm: pairs/max overlap=(64, 0.0)
+  offset 53.500 mm: pairs/max overlap=(64, 0.0)
+  offset 107.000 mm: pairs/max overlap=(64, 0.0)
+PASS independent midpoint obstruction witness: shared volume at start/mid/end = [0.0, 844.5823055906762, 0.0] mm^3
+PASS (420, 100, 24, 120, 16, 0.1, 1): 14 definitions, 59 kernel operations, 35 occurrences, all analytical volumes verified
+  offset -127.000 mm: pairs/max overlap=(64, 0.0)
+  offset -63.500 mm: pairs/max overlap=(64, 0.0)
+  offset 0.000 mm: pairs/max overlap=(64, 0.0)
+  offset 63.500 mm: pairs/max overlap=(64, 0.0)
+  offset 127.000 mm: pairs/max overlap=(64, 0.0)

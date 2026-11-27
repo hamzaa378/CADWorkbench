@@ -1,0 +1,9 @@
+PASS industrial_shaft_35_portable_tests.cpp
+Industrial shaft layout: 41525 assertions passed
+PASS industrial_linear_stage_36_portable_tests.cpp
+Industrial linear stage: 154425 assertions passed
+PASS robot_arm_34_portable_tests.cpp
+PASS Sprint34 robot layout: 6503 assertions
+PASS cartesian_machine_37_portable_tests.cpp
+25089 Cartesian layout, FK, inverse-coordinate and drive sizing checks PASS
+PASS: 4 portable C++ regression executables

@@ -1,24 +1,20 @@
-# CADWorkbench — last Windows-observed UI source (Sprint 18)
+# CADWorkbench Sprint 25 engineering development source (no UI automation)
 
-This is the last UI-updated **source** archive, sanitized for GitHub.
-All `src/ui/` source files are the same bytes found in the cumulative Sprint 22
-source. GUI automation runners, pywinauto scripts, scenarios and their related
-launcher/test-only patchers have deliberately been omitted.
+**Not a Windows-native verified application release.** Source is cumulative
+through Sprint 25 and inherits the last UI-updated Sprint 18 Qt code exactly.
+No compiled executable or private GUI automation scripts are included.
 
-Verification provenance (NOT included as executable tests): the user's
-existing protected CADWorkbench Windows executable passed 160/160 UI
-scenarios across the original and corrected Sprint 18 scenario revisions,
-with an accepted mixed-revision audit. Those run results certify the
-executed binary/scenarios, NOT a fresh compile from this sanitized archive.
-Native recompilation from this archive, 130 CTests, and the separate 60
-manual engineering acceptance cases are NOT claimed here.
+Newly added native adapters for exact articulated motion poses, saved drawing
+inspection, and saved-document SHA-256 recovery have **not** been compiled or
+run against Windows Qt/MSVC/OpenCascade. Portable tests only validate the
+kernel-independent logic and source contracts. All 130 native CTest registrations
+remain in the CMake project but have not been run for these new sprints.
 
-This ZIP does not contain Sprint 19–23 candidate backend integrations.
-It contains no executable, app build output, UI automation scripts, or
-collected user scene/evidence files. SHA256 manifests have been regenerated
-for this sanitized set of files; the new manifest digest intentionally differs
-from the historical unsanitized source snapshot.
+Read `SPRINT25_CONTINUE_HERE.md` for the change inventory, regression commands,
+feature limitations, and `docs/SPRINT25_FRONTEND_REDESIGN_PLAN.md` for the planned
+future UI changes. Do not confuse historical Sprint 18 UI acceptance with new
+Sprint 25 feature acceptance. No manufacturing authorization is issued.
 
-Open the CMake project in a configured Windows MSVC/Qt/OpenCascade/vcpkg
-environment when you decide to build later. Publishing is source-only.
-Review repository licensing and proprietary material before public posting.
+Before a public GitHub push, review ownership, third-party licenses, and
+security-sensitive sample content. This ZIP intentionally excludes UI automation
+and prior evidence but does not independently establish redistribution rights.

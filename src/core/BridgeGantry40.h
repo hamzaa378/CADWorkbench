@@ -1,0 +1,37 @@
+#pragma once
+// Nominal open RHS sections, square-end butt joints and ideal prismatic guides.
+// No welds, fasteners, rail bearings, drives or structural certification implied.
+#include "CartesianMachine37.h"
+#include "LinearStockPlan39.h"
+namespace cad::bridge40 {
+using shaft35::Point; using shaft35::Operation; using shaft35::Definition; using shaft35::Kind;
+struct Dimensions {double length=1200,width=800,rise=400,zLength=320,section=60,wall=4;};
+struct Body {size_t definition,parent;std::string name;Point at;int slide=-1;};
+struct Profile {int axis=-1;double length=0,section=0,wall=0;};
+struct Layout {std::vector<Definition> defs;std::vector<Profile> profiles;std::vector<Body> bodies;std::array<size_t,3> slides{};std::array<double,3> travel{};Point toolHome;};
+inline bool make(const Dimensions& d,Layout* out,std::string* error=nullptr){
+    auto fail=[&](const char* s){if(error)*error=s;return false;};
+    auto in=[](double x,double a,double b){return std::isfinite(x)&&x>=a&&x<=b&&std::abs(x*1000-std::round(x*1000))<1e-5;};
+    if(!out||!in(d.length,600,3000)||!in(d.width,400,2000)||!in(d.rise,200,1000)||!in(d.zLength,200,1000)||!in(d.section,40,100)||!in(d.wall,2,8)||d.wall>=d.section/4)return fail("Invalid millimetre dimensions or RHS wall thickness (three decimal places maximum).");
+    const double L=d.length,W=d.width,H=d.rise,Z=d.zLength,s=d.section,t=d.wall,p=12,x=L/2,y=W/2,bz=s+p+H,z0=bz+s+p;
+    Layout q;q.travel={(L-2*s)/2-10,(W-s)/2-10,(Z-s)/2-10};if(*std::min_element(q.travel.begin(),q.travel.end())<20)return fail("Insufficient nominal travel.");
+    auto box=[](Point at,double a,double b,double c,bool cut=false){return Operation{Kind::Box,cut,at,a,b,c};};
+    auto tube=[&](const char* name,const char* code,int axis,double len){Point size{s,s,s},inner{s-2*t,s-2*t,s-2*t},start{t,t,t};if(axis==0){size.x=len;inner.x=len+2;start.x=-1;}else if(axis==1){size.y=len;inner.y=len+2;start.y=-1;}else{size.z=len;inner.z=len+2;start.z=-1;}
+        size_t id=q.defs.size();q.defs.push_back({name,code,"RHS members","Nominal square-ended hollow section",false,{box({},size.x,size.y,size.z),box(start,inner.x,inner.y,inner.z,true)},(s*s-(s-2*t)*(s-2*t))*len});q.profiles.push_back({axis,len,s,t});return id;};
+    auto plate=[&](const char* name,const char* code,double a,double b,double c){size_t id=q.defs.size();q.defs.push_back({name,code,"Interfaces","Nominal solid interface; fasteners and guide hardware omitted",false,{box({},a,b,c)},a*b*c});q.profiles.push_back({});return id;};
+    auto body=[&](size_t def,const char* name,Point at,size_t parent=0,int slide=-1){size_t i=q.bodies.size();q.bodies.push_back({def,parent,name,at,slide});if(slide>=0)q.slides[slide]=i;return i;};
+    const auto longitudinal=tube("Longitudinal base member","BASE-X",0,L),cross=tube("Base cross member","BASE-Y",1,W-2*s),foot=plate("Bridge slide foot","X-FOOT",2*s,s,p),post=tube("Bridge column","POST",2,H),beam=tube("Bridge crossbeam","BRIDGE",1,W),yp=plate("Cross slide plate","Y-PLATE",s,s,p),mast=tube("Vertical mast","MAST",2,Z),zp=plate("Vertical slide plate","Z-PLATE",p,s,s),tool=plate("Tool interface","TOOL",20,s/2,s/2);
+    body(longitudinal,"Base left rail",{});body(longitudinal,"Base right rail",{0,W-s,0});body(cross,"Front cross member",{0,s,0});body(cross,"Rear cross member",{L-s,s,0});body(cross,"Middle cross member",{x-s/2,s,0});
+    auto xf=body(foot,"Left bridge foot",{x-s,0,s},0,0);auto rf=body(foot,"Right bridge foot",{x-s,W-s,s},xf);auto lp=body(post,"Left bridge column",{x-s/2,0,s+p},xf);body(post,"Right bridge column",{x-s/2,W-s,s+p},rf);
+    auto br=body(beam,"Bridge crossbeam",{x-s/2,0,bz},lp);auto ys=body(yp,"Y slide plate",{x-s/2,y-s/2,bz+s},br,1);auto ma=body(mast,"Z mast",{x-s/2,y-s/2,z0},ys);auto zs=body(zp,"Z slide plate",{x+s/2,y-s/2,z0+(Z-s)/2},ma,2);body(tool,"Tool interface",{x+s/2+p,y-s/4,z0+Z/2-s/4},zs);
+    q.toolHome={x+s/2+p+20,y,z0+Z/2};*out=std::move(q);if(error)error->clear();return true;
+}
+inline bool position(const Layout& l,const std::array<double,3>& q,Point* out,std::string* error=nullptr){if(!out||l.bodies.size()!=14){if(error)*error="Invalid bridge layout.";return false;}for(int i=0;i<3;++i)if(!std::isfinite(q[i])||!std::isfinite(l.travel[i])||l.travel[i]<=0||std::abs(q[i])>l.travel[i]){if(error)*error="Outside joint travel.";return false;}*out=cartesian37::add(l.toolHome,{q[0],q[1],q[2]});if(error)error->clear();return true;}
+inline bool replay(const Layout& l,const std::array<double,3>& q,std::vector<Point>* out,std::string* error=nullptr){Point tcp;if(!out||!position(l,q,&tcp,error))return false;std::vector<Point> delta,at;unsigned seen=0;for(size_t i=0;i<l.bodies.size();++i){const auto& b=l.bodies[i];if(b.definition>=l.defs.size()||(i&&b.parent>=i)||(!i&&b.slide!=-1)||b.slide< -1||b.slide>2){if(error)*error="Invalid bridge hierarchy.";return false;}Point d=i?delta[b.parent]:Point{};if(b.slide>=0){const auto a=b.slide;if((seen&(1u<<a))||l.slides[a]!=i){if(error)*error="Duplicate or invalid slide.";return false;}seen|=1u<<a;d=cartesian37::add(d,a==0?Point{q[0],0,0}:a==1?Point{0,q[1],0}:Point{0,0,q[2]});}delta.push_back(d);at.push_back(cartesian37::add(b.at,d));}if(seen!=7){if(error)*error="Missing slide.";return false;}*out=std::move(at);if(error)error->clear();return true;}
+inline bool cutDemand(const Layout& l,const std::string& group,std::vector<cut39::Demand>* out,std::string* error=nullptr){if(!out||group.empty()||group.size()>80||l.profiles.size()!=l.defs.size()||l.bodies.size()!=14){if(error)*error="Invalid cut inventory.";return false;}std::vector<cut39::Demand> r;for(size_t i=0;i<l.bodies.size();++i){const auto& b=l.bodies[i];if(b.definition>=l.profiles.size()){if(error)*error="Invalid profile reference.";return false;}const auto& p=l.profiles[b.definition];if(p.axis<0)continue;if(p.axis>2||!std::isfinite(p.length)||p.length<=0||p.length>1000000){if(error)*error="Invalid profile length.";return false;}r.push_back({group,"B"+std::to_string(i+1)+"-"+l.defs[b.definition].number,static_cast<cut39::Um>(std::llround(p.length*1000)),1});}if(r.size()!=9){if(error)*error="Incomplete RHS inventory.";return false;}*out=std::move(r);if(error)error->clear();return true;}
+// Ideal simply supported RHS beam, central static point load plus uniformly
+// distributed self weight. N, mm, MPa; no local buckling/weld/joint checks.
+struct BeamInput {double span=800,section=60,wall=4,youngMPa=200000,density=7850,pointN=1000,allowableMPa=150,limitMm=1;};
+struct BeamResult {double area,inertia,massKg,weightN,reactionN,momentNmm,stressMPa,deflectionMm;bool withinAssumptions;};
+inline bool beam(const BeamInput& b,BeamResult* out,std::string* error=nullptr){auto in=[](double x,double lo,double hi){return std::isfinite(x)&&x>=lo&&x<=hi;};if(!out||!in(b.span,100,10000)||!in(b.section,10,500)||!in(b.wall,.5,50)||b.wall>=b.section/2||!in(b.youngMPa,1000,500000)||!in(b.density,1,30000)||!in(b.pointN,0,1000000)||!in(b.allowableMPa,1,2000)||!in(b.limitMm,.001,1000)){if(error)*error="Invalid beam inputs.";return false;}const double a=b.section,c=a-2*b.wall,L=b.span,A=a*a-c*c,I=(std::pow(a,4)-std::pow(c,4))/12,m=A*L*b.density*1e-9,w=m*9.80665/L,M=b.pointN*L/4+w*L*L/8,stress=M*a/(2*I),def=b.pointN*std::pow(L,3)/(48*b.youngMPa*I)+5*w*std::pow(L,4)/(384*b.youngMPa*I);*out={A,I,m,m*9.80665,(b.pointN+m*9.80665)/2,M,stress,def,stress<=b.allowableMPa&&def<=b.limitMm};if(error)error->clear();return true;}
+} // namespace cad::bridge40

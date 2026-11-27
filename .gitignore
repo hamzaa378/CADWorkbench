@@ -36,3 +36,11 @@
 !/SPRINT7_QA_EVIDENCE/*.log
 !/SPRINT8_QA_EVIDENCE/*.log
 !/SPRINT9_QA_EVIDENCE/*.log
+
+# Preserve five manifest-listed portable-verification logs.
+!/docs/sprint37_verification/focused_portable.log
+!/docs/sprint37_verification/full_portable.log
+!/docs/sprint37_verification/full_python.log
+!/docs/sprint37_verification/kernel_reference.log
+!/docs/sprint37_verification/mass_and_layout_portable.log
+

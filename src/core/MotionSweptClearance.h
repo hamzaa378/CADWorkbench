@@ -185,4 +185,147 @@ public:
 private:
     SweptProximityTracker tracker_;
 };
+// Sprint 19: auditable motion-clearance review with independently declared
+// positional uncertainty for each occurrence. AABBs are expanded along all
+// three world axes by the stated +/- uncertainty. This is a conservative
+// translational BROAD PHASE and cannot certify B-rep contact, joint rotation,
+// deformation, actuator timing, or manufacturing fit.
+struct MotionPose {double timeSeconds=0;std::vector<BodyBox> bodies;};
+struct BodyLocationUncertainty {std::string bodyId;double radiusMm=0;};
+enum class MotionDisposition {Clear, BelowSpecifiedClearance, PossibleAabbContact, NominalAabbContact};
+struct MotionPairReview {
+    std::string firstId,secondId;
+    MotionDisposition disposition=MotionDisposition::Clear;
+    double closestNominalGapMm=std::numeric_limits<double>::infinity();
+    double closestConservativeGapMm=std::numeric_limits<double>::infinity();
+    double closestConservativeTimeSeconds=0;
+    double firstNominalContactSeconds=std::numeric_limits<double>::infinity();
+    double firstPossibleContactSeconds=std::numeric_limits<double>::infinity();
+    std::size_t clearanceRiskSegments=0;
+    std::size_t nominalContactSegments=0;
+    std::size_t possibleContactSegments=0;
+};
+struct MotionEnvelopeReview {
+    double requiredClearanceMm=0;
+    std::size_t segmentCount=0;
+    std::size_t clearanceRiskPairs=0;
+    std::size_t possibleContactPairs=0;
+    std::size_t nominalContactPairs=0;
+    std::vector<MotionPairReview> pairs;
+};
+namespace detail {
+inline Bounds expandedBounds(const Bounds& b,double uncertainty){
+    return {b.x0-uncertainty,b.y0-uncertainty,b.z0-uncertainty,
+            b.x1+uncertainty,b.y1+uncertainty,b.z1+uncertainty};
+}
+}
+// Every motion snapshot must describe the same occurrences, but may enumerate
+// them in any order. Structural rejection is atomic; meaningful clearance
+// violations are returned as classifications, not as parse errors.
+inline bool reviewAssemblyMotionEnvelope(
+        const std::vector<MotionPose>& poses,double requiredClearanceMm,
+        const std::vector<BodyLocationUncertainty>& uncertainties,
+        MotionEnvelopeReview* output,std::string* error=nullptr){
+    const auto fail=[&](const char* why){if(error)*error=why;return false;};
+    if(!output||poses.size()<2||poses.size()>10000||
+       !std::isfinite(requiredClearanceMm)||requiredClearanceMm<0||
+       requiredClearanceMm>1e6)
+        return fail("Motion envelope requires 2-10000 poses and a finite clearance.");
+    std::vector<MotionPose> ordered;
+    ordered.reserve(poses.size());
+    std::vector<std::string> ids;
+    double lastTime=0;
+    for(std::size_t i=0;i<poses.size();++i){
+        const auto& pose=poses[i];
+        if(!std::isfinite(pose.timeSeconds)||(i>0&&!(pose.timeSeconds>lastTime))||
+           pose.bodies.size()<2||pose.bodies.size()>20)
+            return fail("Motion poses require increasing finite times and 2-20 bodies.");
+        MotionPose canonical=pose;
+        std::sort(canonical.bodies.begin(),canonical.bodies.end(),
+                  [](const BodyBox& a,const BodyBox& b){return a.bodyId<b.bodyId;});
+        std::vector<std::string> currentIds;
+        for(const auto& body:canonical.bodies){
+            if(body.bodyId.empty()||!detail::supported(body.bounds)||
+               (!currentIds.empty()&&currentIds.back()==body.bodyId))
+                return fail("Motion snapshot has invalid geometry or duplicate IDs.");
+            currentIds.push_back(body.bodyId);
+        }
+        if(i==0)ids=currentIds;
+        else if(ids!=currentIds)
+            return fail("Body identities differ between motion poses.");
+        ordered.push_back(std::move(canonical));
+        lastTime=pose.timeSeconds;
+    }
+    if(uncertainties.size()!=ids.size())
+        return fail("A positional uncertainty must be specified for every moving body.");
+    std::vector<BodyLocationUncertainty> sortedUncertainties=uncertainties;
+    std::sort(sortedUncertainties.begin(),sortedUncertainties.end(),
+              [](const auto& a,const auto& b){return a.bodyId<b.bodyId;});
+    for(std::size_t i=0;i<ids.size();++i){
+        const auto& item=sortedUncertainties[i];
+        if(item.bodyId!=ids[i]||!std::isfinite(item.radiusMm)||item.radiusMm<0||
+           item.radiusMm>1e6)
+            return fail("Invalid or mismatched per-body positional uncertainty.");
+    }
+    MotionEnvelopeReview staged;staged.requiredClearanceMm=requiredClearanceMm;
+    staged.segmentCount=ordered.size()-1;
+    for(std::size_t i=0;i<ids.size();++i)
+        for(std::size_t j=i+1;j<ids.size();++j)
+            staged.pairs.push_back({ids[i],ids[j]});
+    for(std::size_t segment=1;segment<ordered.size();++segment){
+        const auto& from=ordered[segment-1];
+        const auto& to=ordered[segment];
+        const double dt=to.timeSeconds-from.timeSeconds;
+        if(!std::isfinite(dt)||dt<=0)
+            return fail("Motion timestamps have invalid arithmetic range.");
+        std::size_t pairIndex=0;
+        for(std::size_t i=0;i<ids.size();++i){
+            for(std::size_t j=i+1;j<ids.size();++j){
+                LinearSweepResult nominal,conservative;
+                const auto a0=from.bodies[i].bounds,a1=to.bodies[i].bounds;
+                const auto b0=from.bodies[j].bounds,b1=to.bodies[j].bounds;
+                const auto aa0=detail::expandedBounds(a0,sortedUncertainties[i].radiusMm);
+                const auto aa1=detail::expandedBounds(a1,sortedUncertainties[i].radiusMm);
+                const auto bb0=detail::expandedBounds(b0,sortedUncertainties[j].radiusMm);
+                const auto bb1=detail::expandedBounds(b1,sortedUncertainties[j].radiusMm);
+                if(!analyzeLinearBoxSweep(a0,a1,b0,b1,requiredClearanceMm,&nominal,error)||
+                   !analyzeLinearBoxSweep(aa0,aa1,bb0,bb1,requiredClearanceMm,&conservative,error))
+                    return false;
+                auto& pair=staged.pairs[pairIndex++];
+                pair.closestNominalGapMm=std::min(pair.closestNominalGapMm,nominal.minimumGapMm);
+                if(conservative.minimumGapMm<pair.closestConservativeGapMm){
+                    pair.closestConservativeGapMm=conservative.minimumGapMm;
+                    pair.closestConservativeTimeSeconds=from.timeSeconds+
+                                  dt*conservative.fractionAtMinimum;
+                }
+                if(conservative.belowSpecifiedClearance)++pair.clearanceRiskSegments;
+                if(nominal.everAabbContact){
+                    ++pair.nominalContactSegments;
+                    pair.firstNominalContactSeconds=std::min(pair.firstNominalContactSeconds,
+                       from.timeSeconds+dt*nominal.firstContactFraction);
+                }
+                if(conservative.everAabbContact){
+                    ++pair.possibleContactSegments;
+                    pair.firstPossibleContactSeconds=std::min(pair.firstPossibleContactSeconds,
+                       from.timeSeconds+dt*conservative.firstContactFraction);
+                }
+            }
+        }
+    }
+    for(auto& pair:staged.pairs){
+        if(pair.nominalContactSegments){
+            pair.disposition=MotionDisposition::NominalAabbContact;
+            ++staged.nominalContactPairs;
+        }else if(pair.possibleContactSegments){
+            pair.disposition=MotionDisposition::PossibleAabbContact;
+            ++staged.possibleContactPairs;
+        }else if(pair.clearanceRiskSegments){
+            pair.disposition=MotionDisposition::BelowSpecifiedClearance;
+            ++staged.clearanceRiskPairs;
+        }
+    }
+    *output=std::move(staged);
+    if(error)error->clear();
+    return true;
+}
 } // namespace cad::proximity

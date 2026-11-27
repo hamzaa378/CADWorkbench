@@ -1,0 +1,7 @@
+Python unittest discovery pattern *test*.py
+Ran 482 tests in 5.221s
+
+OK (skipped=3)
+
+Default pytest discovery (different scope, includes subtests):
+351 passed, 3 skipped, 195 subtests passed in 3.80s

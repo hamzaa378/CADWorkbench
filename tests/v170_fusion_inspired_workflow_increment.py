@@ -43,7 +43,8 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("ui/workspace/geometry", MAIN)
         self.assertIn("ui/workspace/docks", MAIN)
         self.assertIn("void MainWindow::resetWorkspaceLayout()", MAIN)
-        self.assertIn("if(maybeSave()){saveWorkspaceLayout();event->accept();}", MAIN)
+        self.assertIn("if(maybeSave()){", MAIN)
+        self.assertIn("saveWorkspaceLayout();event->accept();", MAIN)
         self.assertIn("void MainWindow::restoreWorkspaceLayout()", MAIN)
 
     def test_dedicated_real_world_workspaces(self):

@@ -1,74 +1,38 @@
-> **Sprint 17 browser/evidence automation repair (2026-11-20):** The first Windows desktop runs confirmed working launch, Python dependencies, native Qt dialog entry, and saved file output, but exposed unreliable UIA body-row enumeration and premature Open/scene counts. The latest overlay verifies the loaded document title, adds Qt Design Browser selection fallbacks, separates command-discovery probes from functional checks, and captures per-failure `driver_diagnostic.json`. The complete local Python suite passes 1,129/1,129 and the offline source/workflow audit reports zero configuration warnings; the corrected GUI workflows still require a live Windows rerun. See `SPRINT17_BROWSER_EVIDENCE_REPAIR_20261120.md`.
+# CADWorkbench v1.70.0
 
-> **Sprint 17 Qt modal automation repair (2026-11-18):** `APPLY_SPRINT17_QT_DIALOG_FIX_TO_VERIFIED_SPRINT16.ps1` updates only the UI automation overlay to detect Qt6 dialogs through checked Win32 handles and allows secure keyboard fallback for form fields. Pillow is required for screenshots. No CAD native source or binary has been changed; the new UI driver still requires a Windows live rerun. See `SPRINT17_QT_DIALOG_FIX_20261118.md`.
+**Engineering development checkpoint — Sprint 41 HF1, verified through Sprint 44 (27 November 2026).** Windows-native C++20 CAD workbench using Qt 6 and OpenCascade. This is source, not a binary distribution or a certified production release.
 
-# Sprint 17 add-on: guarded UI workflow automation and noninteractive background regression
+CADWorkbench supports parametric solid modelling, persistent feature history, assemblies and joints, engineering drawings, folded/flat sheet metal, industrial machine layouts, kinematic studies, engineering worksheets and manufacturing exports. The industrial workflow tests exercise a six-axis robot, linear stage, Cartesian machine, bridge gantry and shaft assembly.
 
-**Windows-verified base:** Sprint 16 compiled successfully under MSVC and passed 130/130 native CTests and 1,050/1,050 Python/source tests in the user's Windows audit. Manual engineering acceptance is still pending. Sprint 17 adds Python workflow automation and launchers only; **Sprint 17's UIA workflow runs have not yet been executed/verified on Windows**. The source does not alter the verified Sprint 16 C++ engine or GUI.
+## Build and run
 
-Read **[SPRINT17_UI_AUTOMATION_GUIDE.md](SPRINT17_UI_AUTOMATION_GUIDE.md)** before running the automation. A normal Windows UIA test takes control of its current interactive session. To keep using the host laptop, run UI automation **inside a dedicated unlocked Windows VM**, or run only the desktop-free backend regressions with `RUN_SPRINT17_BACKGROUND_REGRESSION_WINDOWS.ps1 -Detach` on your host.
+- [Windows build guide](docs/BUILD_WINDOWS.md) — prerequisites, known dependency reuse, clean configure/build/CTest and launch.
+- [Verified functionality and limits](docs/VERIFIED.md) — the current authoritative verification status.
+- [GitHub publishing and clone verification](docs/PUBLISH.md) — upload safely and verify every source hash.
+- [Machine-readable verification summary](docs/verification_summary.json) — sanitized results, not original raw evidence.
 
----
-
-# CADWorkbench v1.70 — Sprint 16 Integrated Engineering Readiness (Preliminary Source)
-
-**Status: Sprint 16 source candidate, local Python/GCC/Clang checks passed; Sprint 16 Windows MSVC build NOT YET verified.** This repository is a consolidated **source** checkpoint, not a certified CAD product or a binary release.
-
-## Current verification
-
-On the user's Windows/Visual Studio environment, the **preserved Sprint 11 baseline** successfully built `build\Release\CADWorkbench.exe` with MSVC, and **all 130/130 native CTests passed**. The full **952/952 Python/source tests passed**, with the independent audit reporting `AUTOMATED_PASS`. The audit exit code `3` is intentional when manual engineering acceptance has not been recorded. **0/60 manual acceptance scenarios are formally verified**; therefore the engineering release gate is **BLOCKED**.
-
-Sprint 16 adds atomic coordinated multi-joint motion-track editing and synchronized retiming, and consolidates real OCCT geometry, strict saved-drawing regeneration, folded/refold audits, existing project findings and persisted assembly keyframe rate checks into one unissued engineering readiness report. Sprint 15 multi-joint mate editing, multi-sheet regeneration and refold validation are all retained. These Sprint 16 changes still require their own native Windows regression.
-
-This repository intentionally does **not** include compiled Windows binaries, vcpkg-installed packages, Python virtual environments or personal machine audit logs. Retain your original Windows-verified Sprint 11 build and full audit log as rollback and verification evidence. Sprint 12 introduced cross-revision change impact, native hole/drawing comparisons and external evidence packets, but has not passed the Windows gate. Sprint 13 added source-linked flat-pattern verification and multi-part production checks. Sprint 14 connects evaluated parametric alternatives to revision-protected live commits, introduces atomic multi-sheet edge-witness review and a safe drawing-recovery CSV, and removes repeated dependent rebuilds for coordinated parameter edits. Sprint 12 through Sprint 16 Windows native gates remain pending unless separately verified by the user.
-
-## Scope
-
-C++20 / Qt 6 / OpenCascade 8, CMake and vcpkg. The project includes parametric geometry and feature history, topology-reference recovery, assembly mating and motion analysis, drawing and sheet-metal workflows, manufacturing handoff, and engineering inspection/reconciliation tools. Backend feature integration has priority; some functions are preliminary and require human validation before fabrication.
-
-## Start here
-
-- **[GitHub upload and first-clone instructions](GITHUB_UPLOAD_GUIDE.md)** — what to upload, how to push it, and how to verify the repository.
-- **[Latest Windows verification and limitations](LATEST_VERIFIED_BASELINE.md)** — separates automated checks from real-world engineering acceptance.
-- **[Sprint 16 complete continuation guide](SPRINT16_CONTINUATION_20261117.md)** — integrated native review, motion-rate audit, regression evidence and Windows checks.
-- **[Sprint 15 complete continuation guide](SPRINT15_CONTINUATION_20261117.md)** — latest assembly/drawing/refold workflows, native tests and Windows instructions.
-- **[Sprint 14 continuation guide](SPRINT14_CONTINUATION_20261117.md)** — latest parametric and drawing integration plus native regression scope.
-- **[Sprint 13 handover](SPRINT13_CONTINUATION_20261117.md)** — latest native flat production verification, batch engineering and Windows commands.
-- **[Sprint 12 major integration / continuation guide](SPRINT12_CONTINUATION_20261117.md)** — two-revision workflows and tests.
-- **[Sprint 11 verified source baseline](SPRINT11_CONTINUATION_20261117.md)** — historic last Windows-verified implementation.
-- **[60-case acceptance tracker](docs/V170_ACCEPTANCE_RESULTS.csv)** — presently `NOT_RUN`; use this for acceptance evidence.
-- **[GitHub portable CI](.github/workflows/portable-regressions.yml)** — source, Python/OCP and portable C++; does *not* replace the Windows native gate.
-
-## Windows full build and verification
-
-Prerequisites: Windows, Visual Studio with MSVC C++ toolchain, CMake/CTest, Python 3, and [vcpkg](https://github.com/microsoft/vcpkg) installed at `C:\vcpkg` (or provide your own location). The project uses the checked-in `vcpkg.json` dependencies.
-
-In **PowerShell**, from the repository root:
+From the repository root in PowerShell, after installing prerequisites and bootstrapping vcpkg:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\RUN_SPRINT16_WINDOWS_TARGETED_BUILD.ps1 -VcpkgRoot 'C:\vcpkg' -Parallel 4 -FullAudit
+$env:VCPKG_ROOT = 'C:\vcpkg'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\BUILD_WINDOWS.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\LAUNCH_WINDOWS.ps1
 ```
 
-The Sprint 16 script runs source preflight, builds the affected native targets and GUI, and runs four focused CTests before the full audit; with `-FullAudit`, it invokes the comprehensive 130-native-test and Python/kernel check. Its diagnostic classifier distinguishes automated verification from the 60 pending manual acceptance scenarios. Exit `3` can indicate automated verification passed while manual acceptance remains outstanding. Sprint 16 native verification is pending. Inspect the generated reports before deciding release readiness.
+The application source is directly in the repository root (`src/`, `tests/`, `tools/`, `CMakeLists.txt`). This flat-layout repack keeps all original HF1 application/build/test code unchanged; only repository metadata (`README.md`, `.gitignore`, `.gitattributes`) and packaging manifests differ from HF1. The original manifests and metadata are preserved under `docs/hf1_original_metadata/`. The current manifests cover the entire flat package. Historical source documents retain their original dates and statements; the status in this README and `docs/VERIFIED.md` supersedes outdated preliminary labels. Root GitHub Actions runs portable checks only.
 
-## Local portable checks
+## Verified on the original Windows HF1 build
 
-```bash
-python tools/preflight_major_build.py --root .
-python tools/audit_full_source.py --root .
-python tools/verify_130_tests.py
-python -m pip install -r requirements-kernel-reference.txt
-python -m unittest discover -s tests -p '*.py' -q
-python tools/run_portable_regressions.py --compiler g++ --jobs 3
-python tools/run_portable_regressions.py --compiler clang++ --jobs 3
-```
+| Check | Result |
+|---|---:|
+| Native CTests | 130/130 PASS |
+| Focused industrial UI (Sprint 42) | 11/11 PASS |
+| Comprehensive UI (Sprint 43) | 160/160 PASS (operator-side aggregation) |
+| Extended engineering automation (Sprint 44) | 36/36 PASS, including 15 industrial and 19 repeated historical workflows |
+| Formal engineering acceptance | 0/60 approved |
 
-These checks do **not** demonstrate that the Qt GUI, shop drawings or manufactured parts pass user acceptance.
+No new native Windows build was performed while packaging this snapshot. A fresh clone must be built and tested locally; its executable hash may differ from the historical verified binary. Automated test results are not feature-parity percentages or industrial safety certification.
 
-## Change policy
+## Distribution and privacy
 
-Maintain the last Windows-verified baseline; **this Sprint 15 release** allocates **70% to engineering workflow integration, 20% to reliability/performance, and 10% to missing capabilities**. Independent backend workstreams can progress concurrently, but merge only after combined regression checks. Never hide failing tests or silently change the historical 130 native test registrations. There is no automatic fabrication or standards-certification authorization.
-
-## License
-
-No open-source license has been selected or provided in this source archive. **A public repository alone does not grant third parties a license to modify or redistribute the code.** Add an appropriate `LICENSE` only after confirming ownership and the intended terms.
+Keep the repository private until project ownership/licensing, dependency distribution obligations and historical documents have been reviewed. No project-level open-source license is supplied. Private UI automation, raw desktop evidence, user profiles, build products and dependency binaries are not bundled here. Preserve those locally with the original verified executable and source archive. Do not publish screenshots or raw logs without reviewing them.

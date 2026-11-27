@@ -1,4 +1,12 @@
 #include "MainWindow.h"
+#include "core/RobotArmLayout34.h"
+#include "core/IndustrialShaftLayout35.h"
+#include "core/IndustrialLinearStage36.h"
+#include "core/CartesianMachine37.h"
+#include "core/IndustrialRobot38.h"
+#include "core/LinearStockPlan39.h"
+#include "core/BridgeGantry40.h"
+#include "core/IndustrialDesign41.h"
 #include "CadToolIcons.h"
 #include "core/DrawingSheet.h"
 #include "core/HoleTable.h"
@@ -19,6 +27,8 @@
 #include "core/ParametricStudy.h"
 #include "core/AssemblyFitAudit.h"
 #include "core/PlanarMateSelection.h"
+#include "core/SceneRecoveryBrowser32.h"
+#include "core/DetachedAutosave31.h"
 #include <QSvgRenderer>
 #include <QSizePolicy>
 #include <QPainter>
@@ -107,6 +117,7 @@
 #include <QShortcut>
 #include <QSet>
 #include <QSize>
+#include <QStandardPaths>
 #include <QStyle>
 #include <QToolBar>
 #include <QTabWidget>
@@ -295,6 +306,7 @@ void MainWindow::buildUi() {
     setCentralWidget(viewport_);
 
     tree_ = new QTreeWidget(this);
+    tree_->setObjectName("S41ModelTree");tree_->setAccessibleName("Design bodies tree");
     tree_->setHeaderLabels({"Bodies / components", "Visible"});
     tree_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     tree_->setAlternatingRowColors(true);
@@ -481,6 +493,20 @@ void MainWindow::buildUi() {
     connect(autoRevisionAction,&QAction::toggled,this,[](bool enabled){
         QSettings().setValue(QStringLiteral("history/automaticCheckpoint"),enabled);
     });
+    file->addSeparator();
+    autosaveToggle32_=file->addAction("Autosave unsaved edits every 5 minutes (opt-in)");
+    autosaveToggle32_->setCheckable(true);
+    const bool selectedAutosave=QSettings().value("recovery32/autosaveOptIn",false).toBool();
+    autosaveToggle32_->setChecked(selectedAutosave);
+    connect(autosaveToggle32_,&QAction::toggled,this,&MainWindow::configureAutosave32);
+    file->addAction("Create verified recovery checkpoint now...",this,
+        &MainWindow::createRecoveryCheckpoint32);
+    file->addAction("Browse and restore verified recovery checkpoints...",this,
+        &MainWindow::browseRecoveryCheckpoints32);
+    auto* uiTest33=file->addAction("Sprint 33 engineering UI test readiness...",this,
+        &MainWindow::showUiTestingReadiness33);
+    uiTest33->setObjectName("S33UiTestReadinessAction");
+    if(selectedAutosave)configureAutosave32(true);
     file->addSeparator();
     auto* importStepAction = file->addAction("Import STEP...",this,&MainWindow::importSTEPFile);
     file->addAction("Import IGES solids...",this,&MainWindow::importIGESFile);
@@ -922,6 +948,7 @@ void MainWindow::buildUi() {
     auto* editSketchCirclesAction=edit->addAction("Add/remove constrained sketch circles...",this,&MainWindow::editConstrainedSketchCircles);
     edit->addAction("Design configurations and variants...",this,&MainWindow::showConfigurationStudy);
     edit->addAction("Edit feature-linked engineering/inspection notes...",this,&MainWindow::editFeatureInspectionNotes);
+    edit->addAction("Engineering equation worksheet...",this,&MainWindow::showEngineeringEquations39)->setObjectName("S39EngineeringEquationAction");
     edit->addAction("Edit named parameter links...",this,&MainWindow::editParameterLinks);
     edit->addAction("Add parametric all-edge chamfer...",this,&MainWindow::addParametricAllEdgeChamfer);
     edit->addAction("Add parametric all-edge fillet...",this,&MainWindow::addParametricAllEdgeFillet);
@@ -931,6 +958,31 @@ void MainWindow::buildUi() {
     auto* deleteAction = edit->addAction("Delete selected",this,&MainWindow::removeSelected,QKeySequence::Delete);
 
     auto* assemblyMenu = menuBar()->addMenu("&Assembly");
+    auto* stage36=assemblyMenu->addAction("Create industrial twin-rail linear stage...",this,&MainWindow::createIndustrialLinearStage36);
+    stage36->setObjectName("S36LinearStageAction");
+    auto* reviseStage36=assemblyMenu->addAction("Revise generated linear stage dimensions...",this,&MainWindow::reviseIndustrialLinearStage36);
+    reviseStage36->setObjectName("S36ReviseStageAction");
+    auto* placeStage36=assemblyMenu->addAction("Place and attach complete subassembly...",this,&MainWindow::placeAssemblyChecked36);
+    placeStage36->setObjectName("S36PlaceAssemblyAction");
+    auto* shaftModule35=assemblyMenu->addAction("Create flanged shaft and bearing module...",this,&MainWindow::createIndustrialShaft35);
+    shaftModule35->setObjectName("S35IndustrialShaftAction");
+    auto* cartesian37=assemblyMenu->addAction("Create three-axis Cartesian machine...",this,&MainWindow::createCartesianMachine37);
+    cartesian37->setObjectName("S37CartesianMachineAction");
+    auto* reviseCartesian37=assemblyMenu->addAction("Revise Cartesian machine dimensions...",this,&MainWindow::reviseCartesianMachine37);
+    reviseCartesian37->setObjectName("S37CartesianRevisionAction");
+    assemblyMenu->addAction("Create structural members from paths...",this,&MainWindow::createFrameMembers41)->setObjectName("S41FrameAction");
+    assemblyMenu->addAction("Create structural bridge gantry...",this,&MainWindow::createBridgeGantry40)->setObjectName("S40BridgeCreateAction");
+    assemblyMenu->addAction("Revise structural bridge gantry...",this,&MainWindow::reviseBridgeGantry40)->setObjectName("S40BridgeReviseAction");
+    assemblyMenu->addAction("Create six-axis industrial robot...",this,&MainWindow::createIndustrialRobot38)->setObjectName("S38RobotCreateAction");
+    assemblyMenu->addAction("Revise industrial robot dimensions...",this,&MainWindow::reviseIndustrialRobot38)->setObjectName("S38RobotReviseAction");
+    assemblyMenu->addAction("Plan full robot tool pose (XYZ + orientation)...",this,&MainWindow::planIndustrialRobotPose39)->setObjectName("S39RobotPoseAction");
+    assemblyMenu->addAction("Plan industrial robot tool target...",this,&MainWindow::planIndustrialRobotTarget38)->setObjectName("S38RobotTargetAction");
+    assemblyMenu->addAction("Review/export robot engineering worksheet...",this,&MainWindow::exportIndustrialRobotWorksheet38)->setObjectName("S38RobotWorksheetAction");
+    auto* robotStarter34=assemblyMenu->addAction("Create robotic arm starter assembly...",this,&MainWindow::createRobotArmStarter34);
+    robotStarter34->setObjectName("S34RobotArmStarterAction");
+    auto* poseWorkspace34=assemblyMenu->addAction("Multi-joint assembly pose workspace...",this,&MainWindow::showAssemblyPoseWorkspace34);
+    poseWorkspace34->setObjectName("S34AssemblyPoseWorkspaceAction");
+    assemblyMenu->addSeparator();
     auto* makeComponentAction = assemblyMenu->addAction("Make selected body a component...",this,&MainWindow::makeSelectedComponent);
     auto* insertOccurrenceAction = assemblyMenu->addAction("Insert component occurrence...",this,&MainWindow::insertSelectedComponentOccurrence);
     assemblyMenu->addAction("Orient selected free occurrence (roll, pitch, yaw)...",this,&MainWindow::orientSelectedComponentOccurrence);
@@ -1443,6 +1495,8 @@ void MainWindow::buildUi() {
     auto* inspect = menuBar()->addMenu("&Inspect");
     inspect->addAction("Engineering workbench: 50 preliminary calculations...",this,&MainWindow::showEngineeringWorkbench);
     inspect->addAction("Guided engineering design studies...",this,&MainWindow::showGuidedEngineeringStudies);
+    inspect->addAction("Transmission and screw sizing...",this,&MainWindow::showTransmission41)->setObjectName("S41TransmissionAction");
+    inspect->addAction("Linear stock cut plan...",this,&MainWindow::showLinearStockPlan39)->setObjectName("S39LinearStockAction");
     inspect->addAction("Manufacturing workshop: sections, machining, fits, cylinders...",this,&MainWindow::showWorkshopPlanning);
     inspect->addAction("Engineering design review and export...",this,&MainWindow::showEngineeringDesignReview);
     auto* massPropertiesAction = inspect->addAction("Mass properties / measure body...",this,&MainWindow::showMassProperties);
@@ -2098,6 +2152,73 @@ void MainWindow::showGuidedEngineeringStudies() {
     }
     GuidedStudyDialog dialog(context,this);
     dialog.exec();
+}
+
+void MainWindow::createFrameMembers41(){
+    QDialog dialog(this);dialog.setObjectName("S41FrameDialog");dialog.setWindowTitle("Structural members from paths");dialog.resize(1000,620);
+    auto* layout=new QVBoxLayout(&dialog);auto* note=new QLabel("One straight square-ended member per line: ID TYPE X1 Y1 Z1 X2 Y2 Z2 width height wall roll material density. All lengths in mm, roll in degrees, density kg/m³. Types: RHS, CHS (width=height=diameter), RECT (wall=0), L, I. Path is the cross-section bounding-box centre line; roll is about the path direction. Shorten endpoints explicitly for butt joints. No automatic mitres or structural approval.",&dialog);note->setWordWrap(true);layout->addWidget(note);
+    auto* input=new QPlainTextEdit(&dialog);input->setObjectName("S41FrameRows");input->setAccessibleName("Structural member rows");input->setPlainText(QString::fromStdString(cad::industrial41::example()));layout->addWidget(input);
+    auto* preview=new QPlainTextEdit(&dialog);preview->setObjectName("S41FramePreview");preview->setAccessibleName("Structural member review");preview->setReadOnly(true);layout->addWidget(preview);
+    auto* controls=new QHBoxLayout;auto* check=new QPushButton("Validate actual geometry",&dialog);auto* commit=new QPushButton("Create reviewed members",&dialog);auto* close=new QPushButton("Close",&dialog);controls->addWidget(check);controls->addWidget(commit);controls->addWidget(close);layout->addLayout(controls);commit->setEnabled(false);
+    QString reviewed;quint64 revision=0;auto invalidate=[&]{commit->setEnabled(false);reviewed.clear();preview->setPlainText("Inputs changed; validate the actual solid geometry before creating members.");};connect(input,&QPlainTextEdit::textChanged,&dialog,invalidate);
+    connect(check,&QPushButton::clicked,&dialog,[&]{invalidate();QString report,issue;const auto rows=input->toPlainText();if(!document_.createFrameMembers41(rows,false,&report,&issue)){preview->setPlainText(issue);return;}reviewed=rows;revision=document_.documentRevisionSerial();preview->setPlainText(report);commit->setEnabled(true);});
+    connect(commit,&QPushButton::clicked,&dialog,[&]{if(reviewed!=input->toPlainText()||revision!=document_.documentRevisionSerial()){invalidate();return;}QString report,issue;if(!document_.createFrameMembers41(reviewed,true,&report,&issue)){invalidate();preview->setPlainText(issue);return;}dialog.accept();refresh(true);QMessageBox::information(this,"Structural member review",report);});
+    connect(close,&QPushButton::clicked,&dialog,&QDialog::reject);invalidate();dialog.exec();
+}
+void MainWindow::showTransmission41(){
+    QDialog dialog(this);dialog.setObjectName("S41TransmissionDialog");dialog.setWindowTitle("Transmission and screw sizing");dialog.resize(790,710);auto* layout=new QVBoxLayout(&dialog);auto* tabs=new QTabWidget(&dialog);layout->addWidget(tabs);auto* gearPage=new QWidget(tabs);auto* screwPage=new QWidget(tabs);tabs->addTab(gearPage,"External spur pair");tabs->addTab(screwPage,"Lead screw");auto* form=new QFormLayout(gearPage);
+    auto field=[&](const QString& text,double lo,double hi,double init,int decimals=3){auto* box=new QDoubleSpinBox(&dialog);box->setRange(lo,hi);box->setDecimals(decimals);box->setValue(init);box->setAccessibleName(text);form->addRow(text,box);return box;};
+    auto* driver=field("Driver teeth",12,120,20,0);auto* driven=field("Driven teeth",12,120,60,0);auto* module=field("Module (mm)",.5,20,2);auto* angle=field("Pressure angle (deg)",14.5,25,20);auto* face=field("Face width (mm)",1,500,20);auto* bore1=field("Driver bore diameter (mm)",.1,2000,10);auto* bore2=field("Driven bore diameter (mm)",.1,2000,20);auto* efficiency=field("Stage efficiency",.1,1,.95);auto* rpm=field("Input speed (rpm)",0,100000,1500);auto* torque=field("Input torque (Nm)",0,100000,10);auto* factor=field("Service factor (forces)",1,5,1.5);
+    form=new QFormLayout(screwPage);auto* lead=field("Lead (mm/rev)",.1,100,5);auto* turns=field("Signed turns",-10000,10000,10);auto* speed=field("Screw speed (rpm)",0,100000,300);auto* force=field("Axial force (N)",0,1000000,1000);auto* se=field("Screw efficiency",.05,1,.35);auto* sf=field("Service factor",1,5,1.5);
+    auto* result=new QPlainTextEdit(&dialog);result->setObjectName("S41TransmissionReport");result->setAccessibleName("Transmission sizing report");result->setReadOnly(true);layout->addWidget(result);
+    auto update=[&]{std::string why;QStringList lines;if(tabs->currentIndex()==0){cad::industrial41::GearStudy r;cad::industrial41::GearStage g{static_cast<int>(driver->value()),static_cast<int>(driven->value()),module->value(),angle->value(),face->value(),bore1->value(),bore2->value(),efficiency->value()};if(!cad::industrial41::gear(g,rpm->value(),torque->value(),factor->value(),&r,&why)){result->setPlainText(QString::fromStdString(why));return;}
+        lines<<QStringLiteral("Ratio: %1:1 | signed output speed: %2 rpm | output torque magnitude: %3 Nm").arg(r.ratio,0,'f',4).arg(r.outputRpm,0,'f',3).arg(r.outputNm,0,'f',3)<<QStringLiteral("Pitch diameters: %1 / %2 mm | nominal centre distance: %3 mm").arg(r.driverPitch).arg(r.drivenPitch).arg(r.centre)<<QStringLiteral("Root diameters: %1 / %2 mm | tip diameters: %3 / %4 mm").arg(r.driverRoot).arg(r.drivenRoot).arg(r.driverTip).arg(r.drivenTip)<<QStringLiteral("Nominal contact ratio: %1 | undercut risk: %2 | contact ratio below 1: %3").arg(r.contactRatio,0,'f',4).arg(r.undercutRisk?"YES":"not indicated").arg(r.contactWarning?"YES":"no")<<QStringLiteral("Service-factored tangential force: %1 N | radial force: %2 N").arg(r.tangentialN,0,'f',3).arg(r.radialN,0,'f',3)<<QStringLiteral("Output power: %1 W | assumed loss: %2 W").arg(r.outputW,0,'f',3).arg(r.lossW,0,'f',3)<<"Nominal unshifted full-depth external spur geometry. Face width is recorded, not rated. No tooth strength, backlash, interference, lubrication, bearing life or gearbox approval. Existing catalog spur shapes are simplified, not validated meshing involutes.";
+    }else{cad::industrial41::ScrewStudy r;if(!cad::industrial41::screw(lead->value(),turns->value(),speed->value(),force->value(),se->value(),sf->value(),&r,&why)){result->setPlainText(QString::fromStdString(why));return;}lines<<QStringLiteral("Signed travel: %1 mm | speed: %2 mm/s").arg(r.travelMm,0,'f',3).arg(r.speedMmSec,0,'f',3)<<QStringLiteral("Service-factored raising torque: %1 Nm | input power: %2 W").arg(r.requiredNm,0,'f',4).arg(r.inputW,0,'f',3)<<"Ideal constant efficiency estimate; excludes buckling, critical speed, braking, backlash and actual manufacturer ratings.";}result->setPlainText(lines.join('\n'));};
+    for(auto* box:{driver,driven,module,angle,face,bore1,bore2,efficiency,rpm,torque,factor,lead,turns,speed,force,se,sf})connect(box,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});connect(tabs,&QTabWidget::currentChanged,&dialog,[&](int){update();});
+    auto* close=new QPushButton("Close",&dialog);layout->addWidget(close);connect(close,&QPushButton::clicked,&dialog,&QDialog::accept);update();dialog.exec();
+}
+
+void MainWindow::showLinearStockPlan39(){
+    const auto bridgeSelection=selectedIds();
+    QDialog dialog(this);dialog.setObjectName("S39LinearStockDialog");dialog.setWindowTitle("Linear stock cutting plan — frames, profiles and bars");dialog.resize(900,720);auto* layout=new QVBoxLayout(&dialog);
+    auto* note=new QLabel("Enter measured cut lengths (not automatically extracted from geometry except the explicit intact bridge and structural member imports). Each line: stock code | part code | length in mm | quantity. "
+        "Use the same stock code only for compatible profile, material and finish. One stock length applies to all groups. "
+        "The planner reserves one saw kerf per piece plus a trim at each end; no miter, clamp or machine-specific allowance is inferred.",&dialog);note->setWordWrap(true);layout->addWidget(note);
+    auto* form=new QFormLayout;layout->addLayout(form);auto field=[&](const QString& label,double initial,double minimum){auto* v=new QDoubleSpinBox(&dialog);v->setDecimals(3);v->setRange(minimum,1000000);v->setValue(initial);v->setSuffix(" mm");form->addRow(label,v);return v;};
+    auto* stock=field("Purchased stock length",6000,1);auto* kerf=field("Saw kerf per piece",3,0);auto* trim=field("Trim per end",10,0);
+    auto* input=new QPlainTextEdit(&dialog);input->setObjectName("S39StockDemandInput");input->setAccessibleName("Stock demand input");input->setPlaceholderText("Example (replace with your measured demands):\nRHS40x40-S235 | frame-long | 1200 | 4\nRHS40x40-S235 | frame-short | 800 | 4\nRHS40x40-S235 | upright | 900 | 4");layout->addWidget(input);
+    auto* importBridge=new QPushButton("Import selected generated bridge RHS cut lengths",&dialog);layout->addWidget(importBridge);importBridge->setEnabled(bridgeSelection.size()==1);
+    connect(importBridge,&QPushButton::clicked,&dialog,[&]{bool ok=false;const auto code=QInputDialog::getText(&dialog,"Confirm compatible stock","Common material/finish code for all RHS members (verify stock compatibility)",QLineEdit::Normal,"",&ok);if(!ok)return;QString rows,issue;
+        if(!document_.bridgeStockDemand40(bridgeSelection.first(),code.trimmed(),&rows,&issue)){reportError("Bridge RHS extraction",issue);return;}
+        if(!input->toPlainText().trimmed().isEmpty()&&QMessageBox::question(&dialog,"Replace demand","Replace the current demand with the measured nine generated RHS members?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        input->setPlainText(rows);QMessageBox::information(&dialog,"Bridge cut demand","Nine square-ended members measured from the intact home geometry. Part codes contain the current revision and stable body IDs. This is a detached snapshot, not a live cut list. Confirm supplier material, finish, allowances and actual shop dimensions before planning.");});
+
+    auto* importFrame=new QPushButton("Import selected structural member cut lengths",&dialog);importFrame->setObjectName("S41ImportFrameDemand");layout->addWidget(importFrame);importFrame->setEnabled(!bridgeSelection.isEmpty()&&bridgeSelection.size()<=48);
+    connect(importFrame,&QPushButton::clicked,&dialog,[&]{QString rows,issue;if(!document_.frameStockDemand41(bridgeSelection,&rows,&issue)){reportError("Structural member extraction",issue);return;}if(!input->toPlainText().trimmed().isEmpty()&&QMessageBox::question(&dialog,"Replace demand","Replace current demand with measured structural members?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;input->setPlainText(rows);});
+    auto* controls=new QHBoxLayout;auto* plan=new QPushButton("Calculate cut plan",&dialog);auto* save=new QPushButton("Export reviewed cut CSV",&dialog);auto* close=new QPushButton("Close",&dialog);save->setEnabled(false);controls->addWidget(plan);controls->addWidget(save);controls->addWidget(close);layout->addLayout(controls);
+    auto* report=new QPlainTextEdit(&dialog);report->setObjectName("S39StockPlanReport");report->setAccessibleName("Stock plan report");report->setReadOnly(true);layout->addWidget(report);cad::cut39::Plan result;
+    auto invalidate=[&](){save->setEnabled(false);report->setPlainText("Inputs changed; calculate a new plan.");};
+    connect(input,&QPlainTextEdit::textChanged,&dialog,invalidate);for(auto* s:{stock,kerf,trim})connect(s,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){invalidate();});
+    const auto um=[](double mm){return static_cast<cad::cut39::Um>(std::llround(mm*1000));};
+    const auto mm=[](cad::cut39::Um v){return QString::number(v/1000.0,'f',3);};
+    connect(plan,&QPushButton::clicked,&dialog,[&]{invalidate();std::vector<cad::cut39::Demand> rows;
+        if(input->toPlainText().size()>100000){report->setPlainText("Input exceeds 100,000 characters.");return;}
+        for(const auto& line:input->toPlainText().split('\n')){if(line.trimmed().isEmpty())continue;const auto fields=line.split('|');bool lengthOk=false,qtyOk=false;
+            if(fields.size()!=4){report->setPlainText("Each line requires four pipe-separated fields.");return;}
+            const double length=fields[2].trimmed().toDouble(&lengthOk);const int qty=fields[3].trimmed().toInt(&qtyOk);
+            if(!lengthOk||!qtyOk||!std::isfinite(length)||length<=0||length>1000000||std::abs(length*1000-std::round(length*1000))>1e-6){report->setPlainText("Invalid length/quantity; use at most three decimal places in mm.");return;}
+            rows.push_back({fields[0].trimmed().toStdString(),fields[1].trimmed().toStdString(),um(length),qty});}
+        std::string issue;if(!cad::cut39::plan(um(stock->value()),um(kerf->value()),um(trim->value()),rows,&result,&issue)){report->setPlainText(QString::fromStdString(issue));return;}
+        QStringList lines{QStringLiteral("Bars: %1 | theoretical group lower bound: %2 | pieces: %3").arg(result.bars.size()).arg(result.lowerBound).arg(result.pieces),QStringLiteral("Net cut length: %1 mm | unused remainder: %2 mm | net utilization: %3%") .arg(mm(result.net),mm(result.remaining)).arg(100.0*result.net/(result.stock*static_cast<double>(result.bars.size())),0,'f',2),"Deterministic best-fit decreasing; not an optimality or fabrication guarantee."};
+        for(const auto& b:result.bars){lines<<QStringLiteral("%1 / bar %2 — remainder %3 mm").arg(QString::fromStdString(b.group)).arg(b.index).arg(mm(b.remainder));for(const auto& p:b.pieces)lines<<QStringLiteral("  %1 #%2: start %3 mm, length %4 mm").arg(QString::fromStdString(p.part)).arg(p.occurrence).arg(mm(p.start),mm(p.length));}
+        report->setPlainText(lines.join('\n'));save->setEnabled(true);});
+    connect(save,&QPushButton::clicked,&dialog,[&]{auto csv=[](QString v){if(!v.isEmpty()&&QStringLiteral("=+-@\t\r").contains(v.front()))v.prepend(QChar(0x27));v.replace('"',"\"\"");return QStringLiteral("\"")+v+QStringLiteral("\"");};
+        QStringList rows{"stock_code,bar,part,occurrence,start_mm,cut_length_mm,stock_length_mm,kerf_mm,trim_each_end_mm,bar_remainder_mm"};
+        for(const auto& b:result.bars)for(const auto& p:b.pieces)rows<<QStringList{csv(QString::fromStdString(b.group)),QString::number(b.index),csv(QString::fromStdString(p.part)),QString::number(p.occurrence),mm(p.start),mm(p.length),mm(result.stock),mm(result.kerf),mm(result.trim),mm(b.remainder)}.join(',');
+        const QString path=QFileDialog::getSaveFileName(&dialog,"Export nominal cut plan","cut-plan.csv","CSV (*.csv)");if(path.isEmpty())return;QFileInfo dest(path);
+        if(dest.suffix().compare("csv",Qt::CaseInsensitive)!=0||dest.isSymLink()||(!document_.path().isEmpty()&&dest.absoluteFilePath()==QFileInfo(document_.path()).absoluteFilePath())){report->appendPlainText("Choose an ordinary .csv file other than the current project.");return;}
+        QSaveFile out(path);out.setDirectWriteFallback(false);const auto bytes=(rows.join('\n')+'\n').toUtf8();if(!out.open(QIODevice::WriteOnly)||out.write(bytes)!=bytes.size()||!out.commit()){report->appendPlainText("Atomic export failed.");return;}report->appendPlainText("Nominal cut plan exported. Confirm measured dimensions and shop constraints before use.");});
+    connect(close,&QPushButton::clicked,&dialog,&QDialog::reject);dialog.exec();
 }
 
 void MainWindow::showWorkshopPlanning() {
@@ -7162,6 +7283,67 @@ void MainWindow::exploreParametricDesignAlternatives(){
     statusBar()->showMessage("Selected geometry-rebuilt design alternative committed atomically.",9000);
 }
 
+void MainWindow::showEngineeringEquations39(){
+    auto ids=selectedIds();ids.removeDuplicates();ids.sort();
+    if(ids.isEmpty()||ids.size()>12){reportError("Engineering equation worksheet","Select 1-12 editable parametric bodies in the model browser.");return;}
+    QDialog dialog(this);dialog.setObjectName("S39EngineeringEquationDialog");dialog.setWindowTitle("Engineering equation worksheet — coordinated revision");dialog.resize(1060,700);
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* info=new QLabel("Enter equations for independent dimensions across the selected bodies. Blank means use the current value. "
+        "Use the aliases in expressions, e.g. p_1_width + 10 mm or p_2_depth / 2. Counts are unitless. "
+        "The worksheet is a reusable revision recipe, not a permanent live cross-body link. Already driven dimensions are excluded.",&dialog);
+    info->setWordWrap(true);layout->addWidget(info);
+    auto* table=new QTableWidget(0,5,&dialog);table->setObjectName("S39EquationTable");
+    table->setHorizontalHeaderLabels({"Body","Dimension","Alias","Current (mm/count)","Proposed expression"});
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);layout->addWidget(table);
+    QVector<cad::EngineeringEquationRow39> bindings;
+    auto readOnly=[](const QString& text){auto* item=new QTableWidgetItem(text);item->setFlags(item->flags()&~Qt::ItemIsEditable);return item;};
+    for(int i=0;i<ids.size();++i){
+        const auto* part=document_.find(ids[i]);
+        if(!part||!document_.parametricDefinitionCurrent(ids[i])){reportError("Engineering equation worksheet","All selected bodies need a current editable parametric definition.");return;}
+        for(auto it=part->namedParameters.cbegin();it!=part->namedParameters.cend();++it){
+            if(part->parameterLinks.contains(it.key())||part->namedParameterFormulas.contains(it.key()))continue;
+            if(bindings.size()>=256){reportError("Engineering equation worksheet","Select fewer bodies: maximum 256 dimension bindings.");return;}
+            const QString alias=QStringLiteral("p_%1_%2").arg(i+1).arg(it.key());
+            const int row=table->rowCount();table->insertRow(row);table->setItem(row,0,readOnly(part->name));
+            table->setItem(row,1,readOnly(it.key()));table->setItem(row,2,readOnly(alias));table->setItem(row,3,readOnly(QString::number(it.value(),'g',14)));
+            table->setItem(row,4,new QTableWidgetItem);bindings.append({alias,ids[i],it.key(),{}});
+        }
+    }
+    if(bindings.isEmpty()){reportError("Engineering equation worksheet","No independent named dimensions are available.");return;}
+    auto readRows=[&](){auto rows=bindings;for(int i=0;i<rows.size();++i)rows[i].expression=table->item(i,4)->text().trimmed();return rows;};
+    auto* toolbar=new QHBoxLayout;auto* load=new QPushButton("Load worksheet…",&dialog);auto* save=new QPushButton("Save worksheet…",&dialog);
+    auto* preview=new QPushButton("Preview actual geometry",&dialog);auto* apply=new QPushButton("Apply reviewed revision",&dialog);auto* close=new QPushButton("Close",&dialog);
+    apply->setEnabled(false);for(auto* b:{load,save,preview,apply,close})toolbar->addWidget(b);layout->addLayout(toolbar);
+    auto* output=new QPlainTextEdit(&dialog);output->setObjectName("S39EquationReport");output->setReadOnly(true);output->setMaximumBlockCount(2000);layout->addWidget(output);
+    QVector<cad::EngineeringEquationRow39> reviewed;QString fingerprint;
+    auto invalidate=[&](){reviewed.clear();fingerprint.clear();apply->setEnabled(false);output->setPlainText("Worksheet changed. Preview again before applying.");};
+    connect(table,&QTableWidget::itemChanged,&dialog,[&](QTableWidgetItem*){invalidate();});
+    connect(preview,&QPushButton::clicked,&dialog,[&]{invalidate();auto rows=readRows();QString report,issue,token;
+        if(!document_.previewEngineeringEquations39(rows,&report,&token,&issue)){output->setPlainText(issue);return;}
+        reviewed=std::move(rows);fingerprint=token;output->setPlainText(report);apply->setEnabled(true);});
+    connect(apply,&QPushButton::clicked,&dialog,[&]{if(reviewed.isEmpty()||fingerprint.isEmpty())return;
+        if(QMessageBox::question(&dialog,"Apply equation worksheet","Commit the reviewed coordinated geometry revision? The change is undoable.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        QString issue;if(!document_.applyEngineeringEquations39(reviewed,fingerprint,&issue)){invalidate();output->setPlainText(issue);return;}
+        dialog.accept();refresh(true);statusBar()->showMessage("Engineering equation revision applied. Review assembly clearance and drawings.",10000);});
+    connect(save,&QPushButton::clicked,&dialog,[&]{const auto rows=readRows();QJsonArray array;
+        for(const auto& r:rows){if(r.expression.size()>256){output->setPlainText("Expressions must be at most 256 characters.");return;}
+            array.append(QJsonObject{{"alias",r.alias},{"body_id",r.bodyId},{"parameter",r.parameter},{"expression",r.expression}});}
+        const QString file=QFileDialog::getSaveFileName(&dialog,"Save equation worksheet","engineering.cadeq","Engineering worksheet (*.cadeq)");if(file.isEmpty())return;
+        QFileInfo dest(file);if(dest.suffix().compare("cadeq",Qt::CaseInsensitive)!=0||dest.isSymLink()||(!document_.path().isEmpty()&&dest.absoluteFilePath()==QFileInfo(document_.path()).absoluteFilePath())){output->setPlainText("Choose an ordinary .cadeq sidecar, not the active project.");return;}
+        const auto bytes=QJsonDocument(QJsonObject{{"schema","cad-engineering-equations-39-v1"},{"bindings",array}}).toJson(QJsonDocument::Indented);
+        QSaveFile out(file);out.setDirectWriteFallback(false);if(!out.open(QIODevice::WriteOnly)||out.write(bytes)!=bytes.size()||!out.commit()){output->setPlainText("Atomic worksheet export failed.");return;}output->appendPlainText("Worksheet recipe saved; it has not been certified or applied.");});
+    connect(load,&QPushButton::clicked,&dialog,[&]{const QString file=QFileDialog::getOpenFileName(&dialog,"Load equation worksheet",{},"Engineering worksheet (*.cadeq)");if(file.isEmpty())return;
+        QFile in(file);if(!in.open(QIODevice::ReadOnly)||in.size()>512*1024){output->setPlainText("Cannot read worksheet or exceeds 512 KiB.");return;}
+        QJsonParseError parse;const auto json=QJsonDocument::fromJson(in.read(512*1024+1),&parse);const auto obj=json.object();const auto array=obj.value("bindings").toArray();
+        if(parse.error!=QJsonParseError::NoError||!json.isObject()||obj.value("schema").toString()!="cad-engineering-equations-39-v1"||array.size()!=bindings.size()){output->setPlainText("Worksheet schema or selected dimension inventory does not match.");return;}
+        QMap<QString,QString> expressions;for(const auto& v:array){const auto row=v.toObject();const auto alias=row.value("alias").toString();
+            const auto found=std::find_if(bindings.cbegin(),bindings.cend(),[&](const auto& r){return r.alias==alias;});
+            if(!v.isObject()||found==bindings.cend()||expressions.contains(alias)||row.value("body_id").toString()!=found->bodyId||row.value("parameter").toString()!=found->parameter||!row.value("expression").isString()||row.value("expression").toString().size()>256){output->setPlainText("Worksheet bindings do not match the selected stable body IDs and dimensions.");return;}
+            expressions.insert(alias,row.value("expression").toString());}
+        for(int i=0;i<bindings.size();++i)table->item(i,4)->setText(expressions.value(bindings[i].alias));invalidate();output->setPlainText("Worksheet loaded. Preview against current geometry before applying.");});
+    connect(close,&QPushButton::clicked,&dialog,&QDialog::reject);dialog.exec();
+}
+
 void MainWindow::editNamedParameterBatch(){
     const QStringList ids=selectedIds();
     if(ids.size()<2||ids.size()>12){
@@ -9337,6 +9519,426 @@ void MainWindow::createRigidJoint() {
     const QStringList ids=selectedIds();if(ids.size()!=2){reportError("Create rigid joint","Select a parent occurrence first and a child occurrence second.");return;}
     QString error;if(!document_.addRigidJoint(ids[0],ids[1],&error)){reportError("Create rigid joint",error);return;}refresh();
 }
+void MainWindow::placeAssemblyChecked36(){
+    const auto selection=selectedIds();if(selection.size()!=1){reportError("Place complete subassembly","Select one component in an independent assembly tree.");return;}
+    const auto anchor=selection.first();QString rootId,issue;QStringList ids;if(!document_.assemblyPlacementScope36(anchor,&rootId,&ids,&issue)){reportError("Place complete subassembly",issue);return;}
+    const auto* root=document_.find(rootId);QDialog dialog(this);dialog.setObjectName("S36WholeAssemblyPlacement");dialog.setWindowTitle("Place and attach complete subassembly");dialog.resize(650,430);
+    auto* form=new QFormLayout(&dialog);auto* note=new QLabel(QStringLiteral("Move %1 and its %2 descendant occurrence(s) together. All joint coordinates remain unchanged, while their world axes follow the assembly. Nominal interference against surrounding solids is checked before commit. This does not automatically align mating faces or design fastening holes.").arg(root->name).arg(ids.size()-1),&dialog);note->setWordWrap(true);form->addRow(note);
+    auto field=[&](const QString& title,const QString& id,double lo,double hi,double v,const QString& unit){auto* w=new QDoubleSpinBox(&dialog);w->setObjectName(id);w->setDecimals(4);w->setRange(lo,hi);w->setValue(v);w->setSuffix(unit);form->addRow(title,w);return w;};
+    auto* x=field("Target root X","S36PlaceX",-100000,100000,root->placementX," mm");auto* y=field("Target root Y","S36PlaceY",-100000,100000,root->placementY," mm");auto* z=field("Target root Z","S36PlaceZ",-100000,100000,root->placementZ," mm");
+    auto* yaw=field("World yaw increment","S36PlaceYaw",-360,360,0," deg");
+    auto* parent=new QComboBox(&dialog);parent->setObjectName("S36PlaceParent");parent->addItem("No rigid attachment",QString());for(const auto& p:document_.parts())if(!ids.contains(p.id)&&!p.componentDefinitionId.isEmpty())parent->addItem(p.name,p.id);form->addRow("Optional parent component",parent);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText("Review placement");form->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);if(dialog.exec()!=QDialog::Accepted)return;
+    const auto attach=parent->currentData().toString();QString report;bool overlap=false;
+    if(!document_.placeAssemblyChecked36(anchor,x->value(),y->value(),z->value(),yaw->value(),attach,false,&report,&overlap,&issue)){reportError("Placement preview",issue);return;}
+    QDialog review(this);review.setObjectName("S36PlacementReview");review.setWindowTitle("Reviewed complete assembly placement");review.resize(740,470);
+    auto* layout=new QVBoxLayout(&review);auto* text=new QPlainTextEdit(report,&review);text->setReadOnly(true);layout->addWidget(text);
+    auto* confirm=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&review);confirm->button(QDialogButtonBox::Ok)->setText("Apply checked placement");confirm->button(QDialogButtonBox::Ok)->setEnabled(!overlap);layout->addWidget(confirm);
+    connect(confirm,&QDialogButtonBox::accepted,&review,&QDialog::accept);connect(confirm,&QDialogButtonBox::rejected,&review,&QDialog::reject);if(review.exec()!=QDialog::Accepted)return;
+    if(!document_.placeAssemblyChecked36(anchor,x->value(),y->value(),z->value(),yaw->value(),attach,true,&report,&overlap,&issue)){reportError("Placement commit",issue);return;}
+    refresh(true);statusBar()->showMessage("Complete subassembly placed in one undoable operation.",8000);
+}
+
+void MainWindow::createIndustrialLinearStage36(){showIndustrialLinearStageDialog36(false);}
+void MainWindow::reviseIndustrialLinearStage36(){showIndustrialLinearStageDialog36(true);}
+void MainWindow::showIndustrialLinearStageDialog36(bool revise){
+    cad::stage36::RecipeInfo existing;QString anchor,issue;
+    if(revise){const auto selection=selectedIds();if(selection.size()!=1){reportError("Revise linear stage","Select one occurrence of the untouched generated stage.");return;}
+        anchor=selection.first();if(!document_.industrialLinearStageRecipe36(anchor,&existing,&issue)){reportError("Revise linear stage",issue);return;}}
+    QDialog dialog(this);dialog.setObjectName("S36LinearStageDialog");dialog.setWindowTitle(revise?"Revise generated linear stage dimensions":"Industrial twin-rail linear stage");dialog.resize(900,780);
+    auto* outer=new QVBoxLayout(&dialog);
+    auto* note=new QLabel("Create a bored, drilled, multi-part linear positioning axis with reusable hardware and persistent joints. Review nominal interfaces and preliminary mechanical sizing before building. Threads and helical coupling are not modeled.",&dialog);note->setWordWrap(true);outer->addWidget(note);
+    auto* tabs=new QTabWidget(&dialog);outer->addWidget(tabs,1);
+    auto* dimsPage=new QWidget(tabs);auto* form=new QFormLayout(dimsPage);tabs->addTab(dimsPage,"Geometry and placement");
+    auto* name=new QLineEdit("Linear axis 1",dimsPage);name->setObjectName("S36StageName");name->setMaxLength(40);form->addRow("Unique module name",name);
+    auto* revision=new QLineEdit(dimsPage);revision->setObjectName("S36NewRevision");revision->setMaxLength(16);
+    if(revise)form->addRow("New engineering revision (current "+QString::fromStdString(existing.revision)+")",revision);else revision->hide();
+    auto field=[](QFormLayout* form,QWidget* page,const QString& label,const QString& id,double lo,double hi,double value,int decimals,const QString& suffix){auto* w=new QDoubleSpinBox(page);w->setObjectName(id);w->setDecimals(decimals);w->setRange(lo,hi);w->setValue(value);w->setSuffix(suffix);form->addRow(label,w);return w;};
+    auto geom=[&](const QString& label,const QString& id,double lo,double hi,double v,int dec=2){return field(form,dimsPage,label,id,lo,hi,v,dec," mm");};
+    auto* length=geom("Support span length","S36Length",240,600,360);
+    auto* spacing=geom("Rail centre spacing","S36Spacing",80,160,100);
+    auto* rail=geom("Rail diameter","S36RailDiameter",16,28,20);
+    auto* carriage=geom("Carriage length","S36CarriageLength",60,160,100);
+    auto* screw=geom("Drive screw outside diameter","S36ScrewDiameter",12,16,16);
+    auto* clearance=geom("Radial running clearance","S36Clearance",.05,.25,.10,3);
+    auto* tooling=new QCheckBox("Include removable tooling platen with recessed screws",dimsPage);tooling->setObjectName("S36ToolingPlaten");tooling->setChecked(true);form->addRow(tooling);
+    auto* x=geom("World origin X","S36OriginX",-100000,100000,0);
+    auto* y=geom("World origin Y","S36OriginY",-100000,100000,0);
+    auto* z=geom("World origin Z","S36OriginZ",-100000,100000,0);
+    if(revise){const auto& d=existing.dimensions;name->setText(QString::fromStdString(existing.label));name->setReadOnly(true);
+        length->setValue(d.length);spacing->setValue(d.railSpacing);rail->setValue(d.railDiameter);carriage->setValue(d.carriageLength);screw->setValue(d.screwDiameter);clearance->setValue(d.radialClearance);
+        tooling->setChecked(d.toolingPlaten);tooling->setEnabled(false);x->setValue(existing.origin.x);y->setValue(existing.origin.y);z->setValue(existing.origin.z);for(auto* w:{x,y,z})w->setEnabled(false);
+        note->setText("Revise this generated module as one transaction. Preserve body, occurrence and definition identities and existing drawing settings; previous geometry/revision evidence becomes stale. The tooling option and origin remain fixed. Manual modeling, motion and BOM edits must first be undone to the exact generated state.");}
+    auto* dutyPage=new QWidget(tabs);auto* dutyForm=new QFormLayout(dutyPage);tabs->addTab(dutyPage,"Preliminary drive sizing");
+    auto* dutyNote=new QLabel("Analytical estimates only: assumed equal rail load share, simply supported rails with a central point load, ideal Euler column and constant screw efficiency. No motor, bearing, buckling or fatigue certification. Duty inputs are not persisted in the model.",dutyPage);dutyNote->setWordWrap(true);dutyForm->addRow(dutyNote);
+    auto duty=[&](const QString& label,const QString& id,double lo,double hi,double v,int dec,const QString& suffix){return field(dutyForm,dutyPage,label,id,lo,hi,v,dec,suffix);};
+    auto* force=duty("Axial drive force","S36AxialForce",1,100000,250,1," N");
+    auto* speed=duty("Linear feed speed","S36Feed",.1,1000,25,2," mm/s");
+    auto* lead=duty("Assumed screw lead","S36Lead",.5,50,5,2," mm/rev");
+    auto* eff=duty("Assumed drive efficiency","S36Efficiency",.05,1,.35,3,"");
+    auto* modulus=duty("Assumed Young's modulus","S36Modulus",1000,400000,200000,0," MPa");
+    auto* root=duty("Assumed screw root diameter","S36RootDiameter",3,16,12,2," mm");
+    auto* span=duty("Unsupported screw length","S36UnsupportedLength",10,3000,360,2," mm");
+    auto* factor=duty("Euler effective length factor K","S36EulerFactor",.5,2,1,2,"");
+    auto* load=duty("Total transverse rail load","S36RailLoad",1,100000,500,1," N");
+    root->setMaximum(screw->value());span->setValue(length->value());
+    auto* fitPage=new QWidget(tabs);auto* fitForm=new QFormLayout(fitPage);tabs->addTab(fitPage,"Tolerance and alignment review");
+    auto* fitNote=new QLabel("Worst-case bilateral diameter tolerance and conservative guide alignment allowance. Enter maximum deviations, not statistical standard deviations. These assumptions are not a fit standard, measurement, or acceptance decision.",fitPage);fitNote->setWordWrap(true);fitForm->addRow(fitNote);
+    auto tol=[&](const QString& title,const QString& id,double hi,double v,const QString& units=" mm"){return field(fitForm,fitPage,title,id,0,hi,v,3,units);};
+    auto* boreTol=tol("Bore diameter tolerance +/-","S36BoreTolerance",1,.025);
+    auto* shaftTol=tol("Shaft / sleeve OD tolerance +/-","S36ShaftTolerance",1,.020);
+    auto* guideOffset=tol("Guide centre mismatch allowance","S36GuideCentreOffset",2,.020);
+    auto* guideAngle=tol("Guide angular deviation","S36GuideAngle",1,.010," deg");
+    auto* driveOffset=tol("Drive centre mismatch allowance","S36DriveCentreOffset",2,.020);
+    auto* boltOffset=tol("Mounting-hole centre mismatch allowance","S36BoltCentreOffset",2,.10);
+    auto* endStack=tol("Total axial stop stack allowance","S36EndStack",10,.20);
+    auto* preview=new QPlainTextEdit(&dialog);preview->setObjectName("S36InterfaceSizingReview");preview->setReadOnly(true);outer->addWidget(preview,1);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText(revise?"Review staged revision":"Build and check assembly");outer->addWidget(buttons);
+    auto dimensions=[&](){return cad::stage36::Dimensions{length->value(),spacing->value(),rail->value(),carriage->value(),screw->value(),clearance->value(),tooling->isChecked()};};
+    auto inputs=[&](){return cad::stage36::Duty{force->value(),speed->value(),lead->value(),eff->value(),modulus->value(),root->value(),span->value(),factor->value(),load->value()};};
+    auto toleranceInputs=[&](){return cad::stage36::Tolerances{boreTol->value(),shaftTol->value(),guideOffset->value(),guideAngle->value(),driveOffset->value(),boltOffset->value(),endStack->value()};};
+    auto update=[&](){cad::stage36::Layout p;std::string why;const auto d=dimensions();
+        if(!cad::stage36::make(d,&p,&why)){preview->setPlainText(QString::fromStdString(why));buttons->button(QDialogButtonBox::Ok)->setEnabled(false);return;}
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
+        QStringList lines{QStringLiteral("ASSEMBLY INTERFACES — nominal dimensions in mm"),
+            QStringLiteral("Slide travel: +/- %1 | Total stroke: %2 | End-stop gap: %3").arg(p.travel,0,'f',2).arg(2*p.travel,0,'f',2).arg(p.endGap,0,'f',2),
+            QStringLiteral("Axis height: %1 | Working surface Z: %2 | Base width: %3 | Carriage width: %4").arg(p.axisHeight,0,'f',2).arg(p.carriageTop,0,'f',2).arg(p.baseWidth,0,'f',2).arg(p.carriageWidth,0,'f',2),
+            QStringLiteral("Guide sleeve bore: %1 | Carriage seat: %2 | Drive nut bore: %3 | Sleeve wall: %4").arg(p.railBore,0,'f',3).arg(p.carriageRailSeat,0,'f',3).arg(p.driveBore,0,'f',3).arg(p.railWall,0,'f',3),
+            QStringLiteral("%1 occurrences, %2 reusable solid definitions; one prismatic and one revolute coordinate.").arg(p.bodies.size()).arg(p.definitions.size())};
+        cad::stage36::Sizing a;if(cad::stage36::size(d,inputs(),&a,&why)){
+            lines<<QStringLiteral("\nPRELIMINARY SIZING (assumed duty, not an approval)")
+                <<QStringLiteral("Screw speed %1 rpm | Drive torque %2 N m | Input power %3 W").arg(a.screwRpm,0,'f',2).arg(a.driveTorqueNm,0,'f',3).arg(a.inputPowerW,0,'f',2)
+                <<QStringLiteral("Ideal Euler load %1 N | Euler load / axial force %2").arg(a.eulerLoadN,0,'f',1).arg(a.bucklingRatio,0,'f',2)
+                <<QStringLiteral("Estimated rail centre deflection %1 mm | Rail bending stress %2 MPa").arg(a.railDeflectionMm,0,'f',4).arg(a.railBendingMPa,0,'f',2);
+            if(a.bucklingRatio<=1)lines<<"WARNING: assumed axial force is at or above ideal Euler load.";
+        }else lines<<QStringLiteral("\nSizing unavailable: %1 (does not prevent nominal geometry creation).").arg(QString::fromStdString(why));
+        cad::stage36::FitReview fit;if(cad::stage36::toleranceReview(d,toleranceInputs(),&fit,&why)){
+            lines<<QStringLiteral("\nWORST-CASE FIT AND ALIGNMENT (assumed tolerances)")
+                <<QStringLiteral("Radial running clearance %1 to %2 mm | Sleeve seat %3 to %4 mm").arg(fit.minimumRunning,0,'f',4).arg(fit.maximumRunning,0,'f',4).arg(fit.minimumSeat,0,'f',4).arg(fit.maximumSeat,0,'f',4)
+                <<QStringLiteral("Guide angular allowance %1 mm | Effective guide gap %2 mm | Effective drive gap %3 mm").arg(fit.guideAngularAllowance,0,'f',4).arg(fit.effectiveGuideGap,0,'f',4).arg(fit.effectiveDriveGap,0,'f',4)
+                <<QStringLiteral("Effective mounting-bolt gap %1 mm | Minimum end-stop gap %2 mm").arg(fit.effectiveBoltGap,0,'f',4).arg(fit.minimumEndGap,0,'f',4);
+            lines<<(fit.risk?"WARNING: assumed worst-case stack closes at least one nominal gap. Reassess tolerances and alignment before manufacture.":"Positive gaps under these simplified assumptions only; no manufacturing or fit approval.");
+        }else lines<<QStringLiteral("\nFit review unavailable: %1").arg(QString::fromStdString(why));
+        lines<<"\nCOMPONENT INVENTORY";
+        for(std::size_t i=0;i<p.definitions.size();++i){const auto& def=p.definitions[i];const auto count=std::count_if(p.bodies.begin(),p.bodies.end(),[&](const auto& o){return o.definition==i;});lines<<QStringLiteral("%1 x %2 | %3").arg(count).arg(QString::fromStdString(def.name),QString::fromStdString(def.description));}
+        lines<<"\nBefore insertion: check real solid topology, analytical volumes, and static overlap at both travel ends and centre, including surrounding scene bodies. No continuous-motion, fit or load rating.";
+        preview->setPlainText(lines.join('\n'));
+    };
+    for(auto* w:{length,spacing,rail,carriage,screw,clearance,force,speed,lead,eff,modulus,root,span,factor,load,boreTol,shaftTol,guideOffset,guideAngle,driveOffset,boltOffset,endStack})connect(w,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});
+    connect(tooling,&QCheckBox::toggled,&dialog,[&](bool){update();});
+    connect(length,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double v){span->setValue(v);});
+    connect(screw,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double v){root->setMaximum(v);});
+    update();connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    QString report;statusBar()->showMessage("Building and checking linear stage...");
+    if(revise){
+        if(!document_.reviseIndustrialLinearStage36(anchor,dimensions(),revision->text(),false,&report,&issue)){statusBar()->clearMessage();reportError("Stage revision preview",issue);return;}
+        statusBar()->clearMessage();QDialog review(this);review.setObjectName("S36StageRevisionReview");review.setWindowTitle("Review dimensional revision");review.resize(780,550);
+        auto* layout=new QVBoxLayout(&review);auto* details=new QPlainTextEdit(report,&review);details->setReadOnly(true);layout->addWidget(details);
+        auto* confirm=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&review);confirm->button(QDialogButtonBox::Ok)->setText("Apply reviewed revision");layout->addWidget(confirm);
+        connect(confirm,&QDialogButtonBox::accepted,&review,&QDialog::accept);connect(confirm,&QDialogButtonBox::rejected,&review,&QDialog::reject);
+        if(review.exec()!=QDialog::Accepted)return;
+        if(!document_.reviseIndustrialLinearStage36(anchor,dimensions(),revision->text(),true,&report,&issue)){reportError("Stage revision commit",issue);return;}
+        refresh(true);statusBar()->showMessage("Stage geometry and interfaces regenerated in one undoable revision.",8000);return;
+    }
+    if(!document_.createIndustrialLinearStage36(dimensions(),name->text(),x->value(),y->value(),z->value(),&report,&issue)){statusBar()->clearMessage();reportError("Industrial linear stage",issue);return;}
+    refresh(true);statusBar()->showMessage("Linear stage inserted in one undoable operation.",8000);
+    QMessageBox::information(this,"Linear stage created",report+"\n\nSelect a stage occurrence and open the Multi-joint assembly pose workspace to review the two motion coordinates.");
+}
+
+void MainWindow::createIndustrialShaft35(){
+    QDialog dialog(this);dialog.setObjectName("S35IndustrialShaftDialog");dialog.setWindowTitle("Flanged shaft and bearing module");dialog.resize(760,700);
+    auto* outer=new QVBoxLayout(&dialog);auto* form=new QFormLayout;outer->addLayout(form);
+    auto* note=new QLabel("Insert a machined shaft support into an empty or existing design. Configure journal size, bearing clearances, mounting hardware and the world origin. All dimensions are nominal millimetres; no fit standard or load rating is implied.",&dialog);note->setWordWrap(true);outer->addWidget(note);
+    auto* name=new QLineEdit("Shaft support 1",&dialog);name->setObjectName("S35ModuleName");name->setMaxLength(40);form->addRow("Unique module name",name);
+    auto field=[&](const QString& title,const QString& id,double lo,double hi,double value,int decimals=2){auto* w=new QDoubleSpinBox(&dialog);w->setObjectName(id);w->setDecimals(decimals);w->setRange(lo,hi);w->setValue(value);w->setSuffix(" mm");form->addRow(title,w);return w;};
+    auto* shaft=field("Shaft journal diameter","S35ShaftDiameter",20,50,30);
+    auto* length=field("Housing hub length","S35HubLength",45,100,60);
+    auto* running=field("Radial running clearance","S35RunningClearance",.05,.30,.10,3);
+    auto* seat=field("Radial bushing seat clearance","S35SeatClearance",.02,.20,.05,3);
+    auto* bolts=new QComboBox(&dialog);bolts->setObjectName("S35MountingBoltCount");for(int count:{4,6,8})bolts->addItem(QString::number(count),count);form->addRow("Mounting bolt count",bolts);
+    auto* x=field("Module origin X","S35OriginX",-100000,100000,0);auto* y=field("Module origin Y","S35OriginY",-100000,100000,0);auto* z=field("Module origin Z","S35OriginZ",-100000,100000,0);
+    auto* preview=new QPlainTextEdit(&dialog);preview->setObjectName("S35InterfaceInventory");preview->setReadOnly(true);outer->addWidget(preview,1);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText("Build and check module");outer->addWidget(buttons);
+    auto dimensions=[&](){return cad::shaft35::Dimensions{shaft->value(),length->value(),running->value(),seat->value(),bolts->currentData().toInt()};};
+    auto update=[&](){cad::shaft35::Layout p;std::string why;const auto d=dimensions();
+        if(!cad::shaft35::make(d,&p,&why)){preview->setPlainText(QString::fromStdString(why));buttons->button(QDialogButtonBox::Ok)->setEnabled(false);return;}
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
+        QStringList lines{QStringLiteral("Nominal interface review (not a tolerance or stress approval)"),
+            QStringLiteral("Mounting flange OD: %1 mm | Bolt circle: %2 mm").arg(2*p.flangeRadius,0,'f',2).arg(p.boltCircleDiameter,0,'f',2),
+            QStringLiteral("Journal / bushing bore: %1 / %2 mm | Diametral running clearance: %3 mm").arg(d.shaftDiameter,0,'f',3).arg(d.shaftDiameter+2*d.radialClearance,0,'f',3).arg(2*d.radialClearance,0,'f',3),
+            QStringLiteral("Bushing OD / housing bore: %1 / %2 mm | Diametral seat clearance: %3 mm").arg(d.shaftDiameter+10,0,'f',3).arg(d.shaftDiameter+10+2*d.seatClearance,0,'f',3).arg(2*d.seatClearance,0,'f',3),
+            QStringLiteral("Bushing wall: %1 mm | Axial end gap at each end: %2 mm").arg(p.bushWall,0,'f',3).arg(p.axialGap,0,'f',3),
+            QStringLiteral("Mounting-hole edge ligament: %1 mm | Adjacent bolt pitch: %2 mm").arg(p.holeEdge,0,'f',2).arg(p.boltPitch,0,'f',2),
+            QStringLiteral("\n%1 occurrences / %2 reusable part definitions / one rotary joint").arg(p.bodies.size()).arg(p.definitions.size())};
+        for(std::size_t i=0;i<p.definitions.size();++i){const auto& def=p.definitions[i];const auto count=std::count_if(p.bodies.begin(),p.bodies.end(),[&](const auto& o){return o.definition==i;});lines<<QStringLiteral("%1 x %2 | %3").arg(count).arg(QString::fromStdString(def.name),QString::fromStdString(def.description));}
+        lines<<"\nThe kernel will check nominal interference inside this module before insertion. Existing assembly interfaces and swept motion require separate inspection. Threads, material assignments and bearing/retention load capacity are not modeled.";
+        preview->setPlainText(lines.join('\n'));
+    };
+    for(auto* w:{shaft,length,running,seat})connect(w,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});
+    connect(bolts,qOverload<int>(&QComboBox::currentIndexChanged),&dialog,[&](int){update();});update();
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    QString report,issue;statusBar()->showMessage("Building and checking shaft module...");
+    if(!document_.createIndustrialShaft35(dimensions(),name->text(),x->value(),y->value(),z->value(),&report,&issue)){statusBar()->clearMessage();reportError("Industrial shaft module",issue);return;}
+    refresh(true);statusBar()->showMessage("Shaft module inserted as one undoable operation.",8000);
+    QMessageBox::information(this,"Shaft module created",report+"\n\nSelect any module occurrence and use Assembly > Multi-joint assembly pose workspace to review its shaft rotation. Use the existing BOM, drawings, STEP and interference tools for engineering review.");
+}
+
+void MainWindow::createCartesianMachine37(){showCartesianMachine37(false);}
+void MainWindow::reviseCartesianMachine37(){showCartesianMachine37(true);}
+void MainWindow::showCartesianMachine37(bool revise){
+    cad::cartesian37::Dimensions existing;QString anchor,label="Cartesian A",oldRevision,issue;
+    if(revise){const auto selection=selectedIds();if(selection.size()!=1){reportError("Cartesian revision","Select one generated machine occurrence.");return;}anchor=selection.first();if(!document_.cartesianMachineRecipe37(anchor,&existing,&label,&oldRevision,&issue)){reportError("Cartesian revision",issue);return;}}
+    if(!revise&&!document_.parts().isEmpty()){reportError("Cartesian machine","Start a new empty design. Existing parts will not be replaced.");return;}
+    QDialog dialog(this);dialog.setObjectName("S37CartesianMachineDialog");dialog.setWindowTitle("Three-axis Cartesian machine");dialog.resize(820,760);
+    auto* outer=new QVBoxLayout(&dialog);auto* tabs=new QTabWidget(&dialog);outer->addWidget(tabs);auto* geometry=new QWidget(tabs);auto* sizing=new QWidget(tabs);auto* targetPage=new QWidget(tabs);tabs->addTab(geometry,"Geometry");tabs->addTab(sizing,"Drive sizing");tabs->addTab(targetPage,"Tool target planning");auto* form=new QFormLayout(geometry);auto* name=new QLineEdit(label,&dialog);name->setObjectName("S37MachineName");name->setReadOnly(revise);form->addRow("Machine name",name);auto* revision=new QLineEdit(oldRevision=="B"?"C":"B",&dialog);revision->setObjectName("S37Revision");if(revise)form->addRow("New revision",revision);else revision->hide();
+    auto field=[&](const QString& label,const QString& id,double lo,double hi,double value,const QString& suffix){auto* spin=new QDoubleSpinBox(&dialog);spin->setObjectName(id);spin->setDecimals(3);spin->setRange(lo,hi);spin->setValue(value);spin->setSuffix(suffix);form->addRow(label,spin);return spin;};
+    auto* x=field("X axis length","S37XLength",200,650,existing.x," mm");auto* y=field("Y axis length","S37YLength",180,600,existing.y," mm");auto* z=field("Z axis length","S37ZLength",160,500,existing.z," mm");
+    auto* c=field("Carriage length","S37CarriageLength",50,100,existing.carriage," mm");auto* clearance=field("Radial running clearance","S37Clearance",.05,.25,existing.clearance," mm");
+    form=new QFormLayout(sizing);
+    auto* density=field("Assumed manufactured density","S37ManufacturedDensity",1,30000,2700," kg/m³");auto* purchaseDensity=field("Assumed purchased density","S37PurchasedDensity",1,30000,7850," kg/m³");auto* mass=field("Additional moving mass per axis","S37MovingMass",0,1000,0.5," kg");auto* payload=field("Payload","S37Payload",0,1000,2," kg");
+    auto* accel=field("Acceleration","S37Acceleration",0,50,1," m/s²");auto* friction=field("Friction allowance","S37Friction",0,10000,20," N");auto* lead=field("Assumed screw lead","S37Lead",.1,100,5," mm/rev");
+    auto* efficiency=field("Assumed drive efficiency","S37Efficiency",.05,1,.35,"");auto* feed=field("Feed speed","S37Feed",.1,1000,30," mm/s");auto* safety=field("Sizing factor","S37SafetyFactor",1,10,1.5,"");
+    form=new QFormLayout(targetPage);auto* tx=field("Target X","S37TargetX",-1000,1000,existing.x/2-58," mm");auto* ty=field("Target Y","S37TargetY",-1000,1000,0," mm");auto* tz=field("Target Z","S37TargetZ",-1000,1000,116+existing.z/2," mm");
+    auto* targetReview=new QLabel(targetPage);targetReview->setObjectName("S37TargetReview");targetReview->setWordWrap(true);form->addRow(targetReview);
+    auto* targetNote=new QLabel("Planning in the generated home coordinate system only. Enter the computed X/Y/Z joint targets in the existing multi-joint pose workspace and run a checked preview. No automatic movement or collision-free route is implied.",targetPage);targetNote->setWordWrap(true);form->addRow(targetNote);
+    auto* preview=new QPlainTextEdit(&dialog);preview->setObjectName("S37MachinePreview");preview->setReadOnly(true);preview->setMinimumHeight(190);outer->addWidget(preview);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText(revise?"Review revision":"Create checked machine");outer->addWidget(buttons);
+    auto dimensions=[&]{return cad::cartesian37::Dimensions{x->value(),y->value(),z->value(),c->value(),clearance->value()};};
+    auto update=[&]{cad::cartesian37::Layout plan;cad::cartesian37::MassBudget budget;std::array<cad::cartesian37::DriveResult,3> result{};std::string why;
+        bool ok=cad::cartesian37::make(dimensions(),&plan,&why)&&cad::cartesian37::massBudget(plan,density->value(),purchaseDensity->value(),&budget,&why);
+        if(ok)for(int a=0;a<3;++a)if(!cad::cartesian37::sizeDrives({budget.movingKg[a]+mass->value(),payload->value(),accel->value(),friction->value(),lead->value(),efficiency->value(),feed->value(),safety->value()},&result[a],&why)){ok=false;break;}
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(ok);if(!ok){preview->setPlainText(QString::fromStdString(why));targetReview->setText("Correct geometry or sizing inputs first.");return;}
+        std::array<double,3> coordinates{};std::string targetWhy;if(cad::cartesian37::coordinatesForTool(plan,{tx->value(),ty->value(),tz->value()},&coordinates,&targetWhy))targetReview->setText(QStringLiteral("Within nominal travel. Required X/Y/Z slide coordinates: %1 / %2 / %3 mm.").arg(coordinates[0],0,'f',3).arg(coordinates[1],0,'f',3).arg(coordinates[2],0,'f',3));else targetReview->setText("Unreachable target: "+QString::fromStdString(targetWhy));
+        QStringList lines{QStringLiteral("33 solid occurrences / 24 definitions / 3 nested axes"),QStringLiteral("Full X/Y/Z travel: %1 / %2 / %3 mm").arg(2*plan.travel[0]).arg(2*plan.travel[1]).arg(2*plan.travel[2]),QStringLiteral("Tool home XYZ: %1 / %2 / %3 mm").arg(plan.toolHome.x).arg(plan.toolHome.y).arg(plan.toolHome.z),QStringLiteral("Estimated total mass: %1 kg; nested moving mass X/Y/Z: %2 / %3 / %4 kg").arg(budget.totalKg,0,'f',3).arg(budget.movingKg[0],0,'f',3).arg(budget.movingKg[1],0,'f',3).arg(budget.movingKg[2],0,'f',3),QStringLiteral("X/Y horizontal, Z upward force: %1 / %2 / %3 N; torque: %4 / %5 / %6 Nm").arg(result[0].horizontalForceN,0,'f',2).arg(result[1].horizontalForceN,0,'f',2).arg(result[2].verticalUpForceN,0,'f',2).arg(result[0].horizontalTorqueNm,0,'f',3).arg(result[1].horizontalTorqueNm,0,'f',3).arg(result[2].verticalTorqueNm,0,'f',3),QStringLiteral("Screw speed: %1 rpm; upward power: %2 W").arg(result[2].rpm,0,'f',2).arg(result[2].verticalPowerW,0,'f',2),"Ideal screw model: force = factor*(mass*acceleration + friction + vertical gravity); torque = F*lead/(2*pi*efficiency). Mass estimated from nominal solid volumes and class densities, plus user allowances; no load rating, holding brake or screw buckling check.","Geometry checked at home and eight travel corners; intermediate collisions are not excluded. Smooth screws and nominal contact interfaces, not engineered fastening. Sizing values are advisory and not persisted."};
+        preview->setPlainText(lines.join('\n'));};
+    for(auto* spin:{x,y,z,c,clearance,density,purchaseDensity,mass,payload,accel,friction,lead,efficiency,feed,safety,tx,ty,tz})connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);update();if(dialog.exec()!=QDialog::Accepted)return;
+    QString report;statusBar()->showMessage("Building and checking three-axis machine...");
+    if(revise){if(!document_.reviseCartesianMachine37(anchor,dimensions(),revision->text(),false,&report,&issue)){statusBar()->clearMessage();reportError("Cartesian revision",issue);return;}
+        statusBar()->clearMessage();if(QMessageBox::question(this,"Confirm Cartesian revision",report+"\nApply this atomic dimensional revision?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if(!document_.reviseCartesianMachine37(anchor,dimensions(),revision->text(),true,&report,&issue)){reportError("Cartesian revision",issue);return;}refresh(true);statusBar()->showMessage("Cartesian machine revised. Review stale drawings.",10000);return;}
+    if(!document_.createCartesianMachine37(dimensions(),name->text(),&report,&issue)){statusBar()->clearMessage();reportError("Cartesian machine",issue);return;}
+    refresh(true);statusBar()->showMessage("Cartesian machine created. Select any component and open Multi-joint assembly pose workspace.",12000);QMessageBox::information(this,"Cartesian machine review",report);
+}
+
+
+void MainWindow::createBridgeGantry40(){showBridgeGantry40(false);}
+void MainWindow::reviseBridgeGantry40(){showBridgeGantry40(true);}
+void MainWindow::showBridgeGantry40(bool revise){
+    cad::bridge40::Dimensions initial;QString anchor,label="Bridge A",prior="A",issue;
+    if(revise){auto ids=selectedIds();if(ids.size()!=1){reportError("Bridge revision","Select one member of the intact home gantry.");return;}anchor=ids.first();if(!document_.bridgeGantryRecipe40(anchor,&initial,&label,&prior,&issue)){reportError("Bridge revision",issue);return;}}
+    else if(!document_.parts().isEmpty()){reportError("Bridge creation","Start a new empty design.");return;}
+    QDialog dialog(this);dialog.setObjectName("S40BridgeDialog");dialog.setWindowTitle(revise?"Revise structural bridge gantry":"Create structural bridge gantry");dialog.resize(820,690);auto* outer=new QVBoxLayout(&dialog);auto* tabs=new QTabWidget(&dialog);outer->addWidget(tabs);auto* geometry=new QWidget(tabs);auto* analysis=new QWidget(tabs);tabs->addTab(geometry,"Geometry and travel");tabs->addTab(analysis,"Preliminary beam check");auto* form=new QFormLayout(geometry);
+    auto* name=new QLineEdit(label,&dialog);name->setReadOnly(revise);form->addRow("Machine name",name);auto* revision=new QLineEdit(revise?QString():prior,&dialog);revision->setObjectName("S40BridgeRevision");revision->setAccessibleName("Bridge revision code");revision->setReadOnly(!revise);revision->setPlaceholderText("New revision, e.g. B");form->addRow("Revision",revision);
+    auto field=[&](const QString& title,double lo,double hi,double value,const QString& suffix){auto* v=new QDoubleSpinBox(&dialog);v->setDecimals(3);v->setRange(lo,hi);v->setValue(value);v->setSuffix(suffix);v->setAccessibleName(title);form->addRow(title,v);return v;};
+    auto* length=field("Base length",600,3000,initial.length," mm");auto* width=field("Base width",400,2000,initial.width," mm");auto* rise=field("Bridge column height",200,1000,initial.rise," mm");auto* z=field("Vertical mast length",200,1000,initial.zLength," mm");auto* section=field("Square hollow section outside size",40,100,initial.section," mm");auto* wall=field("Nominal wall",2,8,initial.wall," mm");
+    auto* note=new QLabel("Nominal square-ended hollow-section machine layout. No bearings, fasteners, welds, motors, drive transmission, machining or safety certification. Motion uses ideal prismatic joints.",&dialog);note->setWordWrap(true);form->addRow(note);form=new QFormLayout(analysis);
+    auto* span=field("Assumed support span (not inferred)",100,10000,initial.width," mm");auto* modulus=field("Young's modulus",1000,500000,200000," MPa");auto* density=field("Assumed density",1,30000,7850," kg/m³");auto* load=field("Central static point load",0,1000000,1000," N");auto* stress=field("User allowable bending stress",1,2000,150," MPa");auto* limit=field("User deflection limit",.001,1000,1," mm");auto* caution=new QLabel("Simply supported isolated square hollow beam: centre point load plus self-weight, linear elastic small-deflection theory. No welds, joint stiffness, dynamics, local buckling, torsion, shear deformation or code compliance. Not a machine load rating.",&dialog);caution->setWordWrap(true);form->addRow(caution);
+    auto* preview=new QPlainTextEdit(&dialog);preview->setReadOnly(true);preview->setObjectName("S40BridgePreview");preview->setMinimumHeight(210);outer->addWidget(preview);auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText(revise?"Review revision":"Create checked bridge");outer->addWidget(buttons);
+    auto dims=[&]{return cad::bridge40::Dimensions{length->value(),width->value(),rise->value(),z->value(),section->value(),wall->value()};};
+    auto update=[&]{cad::bridge40::Layout plan;cad::bridge40::BeamResult result;std::string why;const bool valid=cad::bridge40::make(dims(),&plan,&why);buttons->button(QDialogButtonBox::Ok)->setEnabled(valid);if(!valid){preview->setPlainText(QString::fromStdString(why));return;}
+        std::vector<cad::cut39::Demand> demand;double net=0;if(cad::bridge40::cutDemand(plan,"RHS",&demand,&why))for(const auto& row:demand)net+=row.length/1000.;
+        QStringList lines{QStringLiteral("14 solids / 9 shared definitions / 3 prismatic axes; 9 hollow section members (%1 mm net cut length)").arg(net,0,'f',3),QStringLiteral("Nominal full travel X/Y/Z: %1 / %2 / %3 mm").arg(2*plan.travel[0]).arg(2*plan.travel[1]).arg(2*plan.travel[2]),QStringLiteral("Tool home XYZ: %1 / %2 / %3 mm").arg(plan.toolHome.x).arg(plan.toolHome.y).arg(plan.toolHome.z)};
+        if(cad::bridge40::beam({span->value(),section->value(),wall->value(),modulus->value(),density->value(),load->value(),stress->value(),limit->value()},&result,&why)){lines<<QStringLiteral("Assumed beam: area %1 mm²; I %2 mm⁴; mass %3 kg; support reaction %4 N").arg(result.area).arg(result.inertia).arg(result.massKg,0,'f',3).arg(result.reactionN,0,'f',3)<<QStringLiteral("Bending stress %1 MPa; centre deflection %2 mm. %3").arg(result.stressMPa,0,'f',3).arg(result.deflectionMm,0,'f',4).arg(result.withinAssumptions?"Within entered limits under assumptions only":"Exceeds entered limits");}else lines<<QString::fromStdString(why);
+        lines<<"Beam review is advisory, independent of geometry acceptance; no design approval implied. Cut demand can be imported from intact home geometry in Inspect > Linear stock cut plan.";preview->setPlainText(lines.join('\n'));};
+    for(auto* spin:{length,width,rise,z,section,wall,span,modulus,density,load,stress,limit})connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);update();if(dialog.exec()!=QDialog::Accepted)return;
+    QString report;if(revise){if(!document_.reviseBridgeGantry40(anchor,dims(),revision->text(),false,&report,&issue)){reportError("Bridge revision",issue);return;}if(QMessageBox::question(this,"Review bridge revision",report+"\nCommit this revision?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;if(!document_.reviseBridgeGantry40(anchor,dims(),revision->text(),true,&report,&issue)){reportError("Bridge revision",issue);return;}}
+    else if(!document_.createBridgeGantry40(dims(),name->text(),&report,&issue)){reportError("Bridge creation",issue);return;}refresh(true);QMessageBox::information(this,"Bridge engineering review",report);
+}
+
+void MainWindow::createIndustrialRobot38(){showIndustrialRobot38(false);}
+void MainWindow::reviseIndustrialRobot38(){showIndustrialRobot38(true);}
+void MainWindow::showIndustrialRobot38(bool revise){
+    cad::robot38::Dimensions initial;QString anchor,nameValue="Robot A",prior="A",issue;
+    if(revise){auto ids=selectedIds();if(ids.size()!=1){reportError("Robot revision","Select a robot component at the generated home revision.");return;}anchor=ids.first();if(!document_.industrialRobotRecipe38(anchor,&initial,&nameValue,&prior,&issue)){reportError("Robot revision",issue);return;}}
+    else if(!document_.parts().isEmpty()){reportError("Robot","Start a new empty design. Existing bodies are preserved.");return;}
+    QDialog dialog(this);dialog.setObjectName("S38RobotDialog");dialog.setWindowTitle(revise?"Revise six-axis robot":"Six-axis industrial robot");dialog.resize(780,690);
+    auto* outer=new QVBoxLayout(&dialog);auto* tabs=new QTabWidget(&dialog);outer->addWidget(tabs);
+    auto* geo=new QWidget(tabs);auto* analysis=new QWidget(tabs);tabs->addTab(geo,"Geometry");tabs->addTab(analysis,"Static load and pose");auto* form=new QFormLayout(geo);
+    auto* name=new QLineEdit(nameValue,&dialog);name->setReadOnly(revise);form->addRow("Robot name",name);auto* revision=new QLineEdit(prior=="B"?"C":"B",&dialog);if(revise)form->addRow("New revision",revision);else revision->hide();
+    auto field=[&](const QString& label,double lo,double hi,double val,const QString& suffix){auto* w=new QDoubleSpinBox(&dialog);w->setDecimals(3);w->setRange(lo,hi);w->setValue(val);w->setSuffix(suffix);form->addRow(label,w);return w;};
+    auto* upper=field("Upper arm",120,450,initial.upper," mm");auto* fore=field("Forearm",120,450,initial.fore," mm");auto* clearance=field("Radial clearance",.05,.25,initial.clearance," mm");
+    auto* geoNote=new QLabel("Six bored rotary modules, plain sleeves, integral output shafts, structural links and tool flange. Nominal interfaces only; no motor or fastener design approval. Creation validates four discrete poses.",geo);geoNote->setWordWrap(true);form->addRow(geoNote);
+    form=new QFormLayout(analysis);auto* density=field("Manufactured material density",1,30000,2700," kg/m³");auto* bushDensity=field("Sleeve density",1,30000,7850," kg/m³");auto* payload=field("Point payload at tool",0,1000,2," kg");
+    const cad::robot38::Angles limits{170,90,120,180,110,180};std::array<QDoubleSpinBox*,6> q{};for(int j=0;j<6;++j)q[j]=field(QStringLiteral("J%1 analysis angle").arg(j+1),-limits[j],limits[j],0," °");
+    auto* note=new QLabel("Analysis pose is a calculation only; use the checked pose workspace to move the assembled solids. Gravity loads exclude acceleration, friction, gearbox efficiency and external forces.",analysis);note->setWordWrap(true);form->addRow(note);
+    auto* preview=new QPlainTextEdit(&dialog);preview->setObjectName("S38RobotPreview");preview->setReadOnly(true);preview->setMinimumHeight(200);outer->addWidget(preview);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText(revise?"Review revision":"Create checked robot");outer->addWidget(buttons);
+    auto dimensions=[&]{return cad::robot38::Dimensions{upper->value(),fore->value(),clearance->value()};};
+    auto update=[&]{cad::robot38::Layout plan;cad::robot38::State state;cad::robot38::Gravity load;cad::robot38::Angles angles{};std::string why;for(int j=0;j<6;++j)angles[j]=q[j]->value();
+        bool ok=cad::robot38::make(dimensions(),&plan,&why)&&cad::robot38::state(plan,angles,&state,&why)&&cad::robot38::gravity(plan,angles,density->value(),bushDensity->value(),payload->value(),&load,&why);buttons->button(QDialogButtonBox::Ok)->setEnabled(ok);if(!ok){preview->setPlainText(QString::fromStdString(why));return;}
+        QStringList lines{QStringLiteral("25 solids / 16 shared definitions / six rotary joints"),QStringLiteral("Home tool XYZ: %1 / %2 / %3 mm").arg(plan.tool.x).arg(plan.tool.y).arg(plan.tool.z),QStringLiteral("Analysis tool XYZ: %1 / %2 / %3 mm").arg(state.tool.x,0,'f',3).arg(state.tool.y,0,'f',3).arg(state.tool.z,0,'f',3),QStringLiteral("Mass with payload: %1 kg; centre of mass %2 / %3 / %4 mm").arg(load.totalKg,0,'f',3).arg(load.centerMm.x,0,'f',2).arg(load.centerMm.y,0,'f',2).arg(load.centerMm.z,0,'f',2)};
+        QStringList torques;for(double v:load.jointNm)torques<<QString::number(v,'f',3);lines<<"Signed gravity torques J1-J6 (Nm): "+torques.join(", ")<<"Nominal recipe volumes and centroids, class densities and point payload. Not a motor rating, structural check, or safety certification. Analysis inputs are not stored.";preview->setPlainText(lines.join('\n'));};
+    for(auto* w:{upper,fore,clearance,density,bushDensity,payload})connect(w,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});for(auto* w:q)connect(w,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);update();if(dialog.exec()!=QDialog::Accepted)return;
+    QString report;
+    if(revise){if(!document_.reviseIndustrialRobot38(anchor,dimensions(),revision->text(),false,&report,&issue)){reportError("Robot revision",issue);return;}if(QMessageBox::question(this,"Confirm robot revision",report+"\nCommit dimensional revision?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;if(!document_.reviseIndustrialRobot38(anchor,dimensions(),revision->text(),true,&report,&issue)){reportError("Robot revision",issue);return;}}
+    else if(!document_.createIndustrialRobot38(dimensions(),name->text(),&report,&issue)){reportError("Robot creation",issue);return;}
+    refresh(true);QMessageBox::information(this,"Industrial robot review",report);
+}
+void MainWindow::planIndustrialRobotPose39(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Robot full pose","Select one member of the intact generated home robot.");return;}
+    cad::robot38::Dimensions d;QString name,revision,issue;
+    if(!document_.industrialRobotRecipe38(ids.first(),&d,&name,&revision,&issue)){reportError("Robot full pose",issue);return;}
+    cad::robot38::Layout plan;std::string why;if(!cad::robot38::make(d,&plan,&why)){reportError("Robot full pose",QString::fromStdString(why));return;}
+    QDialog dialog(this);dialog.setObjectName("S39RobotPoseDialog");dialog.setWindowTitle("Industrial robot — full TCP position and orientation");dialog.resize(680,560);auto* layout=new QVBoxLayout(&dialog);
+    auto* info=new QLabel("Specify TCP XYZ and fixed-world rotation offsets from the home tool orientation. Rotation is Rz(yaw) Ry(pitch) Rx(roll) applied to home. "
+        "Seed angles guide the numerical solution, not the physical starting pose. Motion review always starts at generated home. Nine discrete interference samples are checked; unsampled collision is possible.",&dialog);info->setWordWrap(true);layout->addWidget(info);
+    auto* form=new QFormLayout;layout->addLayout(form);
+    auto spin=[&](const QString& label,double initial,double limit,const QString& suffix){auto* v=new QDoubleSpinBox(&dialog);v->setRange(-limit,limit);v->setDecimals(5);v->setValue(initial);v->setSuffix(suffix);form->addRow(label,v);return v;};
+    auto* x=spin("Target X",plan.tool.x,2000," mm");auto* y=spin("Target Y",plan.tool.y,2000," mm");auto* z=spin("Target Z",plan.tool.z,2000," mm");
+    auto* roll=spin("World roll offset",0,180," deg");auto* pitch=spin("World pitch offset",0,180," deg");auto* yaw=spin("World yaw offset",0,180," deg");
+    std::array<QDoubleSpinBox*,6> seed{};for(int j=0;j<6;++j)seed[j]=spin(QString("Numerical seed J%1").arg(j+1),0,plan.limit[j]," deg");
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText("Review full pose");layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    QVector<double> start;for(auto* v:seed)start.append(v->value());QString report;bool overlap=false;
+    auto review=[&](bool commit){return document_.planIndustrialRobotPose39(ids.first(),x->value(),y->value(),z->value(),roll->value(),pitch->value(),yaw->value(),start,commit,&report,&overlap,&issue);};
+    if(!review(false)){reportError("Robot full pose",issue);return;}if(overlap){reportError("Robot full pose blocked",report);return;}
+    if(QMessageBox::question(this,"Review full TCP pose",report+"\nApply sampled pose? Undo returns to home.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    if(!review(true)){reportError("Robot full pose",issue);return;}refresh(true);statusBar()->showMessage("Full TCP pose applied after sampled review.",10000);
+}
+
+void MainWindow::planIndustrialRobotTarget38(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Robot target","Select one member of the generated home robot.");return;}
+    cad::robot38::Dimensions dimensions;QString label,revision,issue;if(!document_.industrialRobotRecipe38(ids.first(),&dimensions,&label,&revision,&issue)){reportError("Robot target",issue);return;}
+    cad::robot38::Layout plan;std::string why;if(!cad::robot38::make(dimensions,&plan,&why)){reportError("Robot target",QString::fromStdString(why));return;}
+    QDialog dialog(this);dialog.setWindowTitle("Robot tool position target");dialog.setObjectName("S38ToolTargetDialog");auto* form=new QFormLayout(&dialog);
+    auto* info=new QLabel("Position-only inverse kinematics from generated home. Orientation is unconstrained; convergence does not establish collision-free motion. Nine sampled joint-space poses are checked before commit.",&dialog);info->setWordWrap(true);form->addRow(info);
+    auto field=[&](const QString& label,double v){auto* spin=new QDoubleSpinBox(&dialog);spin->setRange(-2000,2000);spin->setDecimals(3);spin->setValue(v);spin->setSuffix(" mm");form->addRow(label,spin);return spin;};
+    auto* x=field("Target X",plan.tool.x);auto* y=field("Target Y",plan.tool.y);auto* z=field("Target Z",plan.tool.z);auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText("Review target");form->addRow(buttons);connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);if(dialog.exec()!=QDialog::Accepted)return;
+    QString report;bool overlap=false;if(!document_.planIndustrialRobotTarget38(ids.first(),x->value(),y->value(),z->value(),false,&report,&overlap,&issue)){reportError("Robot target",issue);return;}
+    if(overlap){reportError("Robot target blocked",report);return;}if(QMessageBox::question(this,"Review sampled robot target",report+"\nApply pose? Undo returns to the generated home revision.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    if(!document_.planIndustrialRobotTarget38(ids.first(),x->value(),y->value(),z->value(),true,&report,&overlap,&issue)){reportError("Robot target",issue);return;}refresh(true);statusBar()->showMessage("Robot target applied. Undo to return to generated home for further planning.",12000);
+}
+
+void MainWindow::exportIndustrialRobotWorksheet38(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Robot worksheet","Select one member of the generated home robot.");return;}const auto anchor=ids.first();
+    cad::robot38::Dimensions dimensions;QString name,rev,issue;if(!document_.industrialRobotRecipe38(anchor,&dimensions,&name,&rev,&issue)){reportError("Robot worksheet",issue);return;}
+    QDialog dialog(this);dialog.setWindowTitle("Robot engineering worksheet");dialog.setObjectName("S38RobotWorksheetDialog");dialog.resize(760,650);auto* outer=new QVBoxLayout(&dialog);auto* note=new QLabel("Read-only nominal calculation for the generated home revision. Analysis angles describe a proposed pose, not the current scene. Class densities are assumptions. Export does not approve motion or manufacturing.",&dialog);note->setWordWrap(true);outer->addWidget(note);auto* form=new QFormLayout;outer->addLayout(form);
+    auto field=[&](const QString& label,double lo,double hi,double value,const QString& units){auto* spin=new QDoubleSpinBox(&dialog);spin->setDecimals(3);spin->setRange(lo,hi);spin->setValue(value);spin->setSuffix(units);form->addRow(label,spin);return spin;};
+    auto* density=field("Manufactured density",1,30000,2700," kg/m³");auto* sleeve=field("Sleeve density",1,30000,7850," kg/m³");auto* payload=field("Point payload",0,1000,2," kg");
+    const cad::robot38::Angles limit{170,90,120,180,110,180};std::array<QDoubleSpinBox*,6> angle{};for(int j=0;j<6;++j)angle[j]=field(QStringLiteral("J%1 proposed angle").arg(j+1),-limit[j],limit[j],0," °");
+    auto* preview=new QPlainTextEdit(&dialog);preview->setObjectName("S38WorksheetPreview");preview->setReadOnly(true);outer->addWidget(preview);auto* exportButton=new QPushButton("Export nominal worksheet JSON...",&dialog);outer->addWidget(exportButton);auto* close=new QPushButton("Close",&dialog);outer->addWidget(close);connect(close,&QPushButton::clicked,&dialog,&QDialog::accept);
+    auto read=[&](QJsonObject* result){QVector<double> q;for(auto* spin:angle)q.append(spin->value());return document_.industrialRobotWorksheet38(anchor,q,density->value(),sleeve->value(),payload->value(),result,&issue);};
+    auto update=[&]{QJsonObject result;const bool ok=read(&result);exportButton->setEnabled(ok);if(!ok){preview->setPlainText(issue);return;}QStringList lines{QStringLiteral("%1 | revision %2 | NOMINAL ANALYSIS ONLY").arg(name,rev),QStringLiteral("Total mass with payload: %1 kg").arg(result.value("total_mass_with_payload_kg").toDouble(),0,'f',3)};for(const auto& v:result.value("joints").toArray()){auto j=v.toObject();lines<<QStringLiteral("J%1: downstream mass %2 kg | signed gravity torque %3 Nm").arg(j.value("joint").toInt()).arg(j.value("downstream_mass_with_payload_kg").toDouble(),0,'f',3).arg(j.value("signed_gravity_torque_nm").toDouble(),0,'f',3);}lines<<"Export includes all 25 body/occurrence/definition IDs, source receipt checksum, nominal volumes, estimated masses, proposed centroids and TCP frame.";preview->setPlainText(lines.join('\n'));};
+    for(auto* spin:{density,sleeve,payload})connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});for(auto* spin:angle)connect(spin,qOverload<double>(&QDoubleSpinBox::valueChanged),&dialog,[&](double){update();});
+    connect(exportButton,&QPushButton::clicked,&dialog,[&]{QJsonObject result;if(!read(&result)){reportError("Robot worksheet",issue);return;}QString file=QFileDialog::getSaveFileName(&dialog,"Export nominal engineering worksheet",name+"-"+rev+"-nominal.json","JSON (*.json)");if(file.isEmpty())return;QFileInfo destination(file);if(destination.suffix().compare("json",Qt::CaseInsensitive)!=0||destination.isSymLink()||(!document_.path().isEmpty()&&destination.absoluteFilePath()==QFileInfo(document_.path()).absoluteFilePath())){reportError("Robot worksheet","Choose an ordinary .json file other than the active CAD scene.");return;}QSaveFile output(file);output.setDirectWriteFallback(false);const auto bytes=QJsonDocument(result).toJson(QJsonDocument::Indented);if(!output.open(QIODevice::WriteOnly)||output.write(bytes)!=bytes.size()||!output.commit()){output.cancelWriting();reportError("Robot worksheet","Atomic worksheet export failed.");return;}QMessageBox::information(&dialog,"Worksheet exported","Nominal engineering worksheet saved. No model or approval state changed.");});
+    update();dialog.exec();
+}
+
+void MainWindow::createRobotArmStarter34(){
+    if(!document_.parts().isEmpty()){
+        reportError("Robotic arm starter","Start a new empty design first. Existing parts are never replaced by this tool.");return;
+    }
+    QDialog dialog(this);dialog.setObjectName("S34RobotArmStarterDialog");
+    dialog.setWindowTitle("Configure robotic arm starter");dialog.resize(560,350);
+    auto* layout=new QFormLayout(&dialog);
+    auto* note=new QLabel("Creates eight real solid occurrences, four revolute joints, two independent jaw slides and one rigid joint. Includes a nominal 0-4 second motion track. Concept geometry only; not a production-ready robot.",&dialog);
+    note->setWordWrap(true);layout->addRow(note);
+    auto field=[&](const QString& label,const QString& id,double lo,double hi,double value){
+        auto* spin=new QDoubleSpinBox(&dialog);spin->setObjectName(id);spin->setDecimals(2);
+        spin->setRange(lo,hi);spin->setValue(value);spin->setSuffix(" mm");layout->addRow(label,spin);return spin;
+    };
+    auto* upper=field("Upper arm length","S34UpperLength",80,600,180);
+    auto* fore=field("Forearm length","S34ForeLength",80,600,150);
+    auto* width=field("Link section width","S34LinkWidth",24,60,36);
+    auto* gap=field("Initial jaw gap","S34JawGap",12,60,24);
+    auto* travel=field("Travel per jaw (less than half gap)","S34JawTravel",1,25,8);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText("Review assembly");layout->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    cad::robot34::Dimensions dimensions{upper->value(),fore->value(),width->value(),gap->value(),travel->value()};
+    cad::robot34::Layout planned;std::string why;
+    if(!cad::robot34::make(dimensions,&planned,&why)){reportError("Robotic arm starter",QString::fromStdString(why));return;}
+    QDialog review(this);review.setWindowTitle("Review robotic arm inventory");review.setObjectName("S34RobotArmReviewDialog");review.resize(680,480);
+    auto* reviewLayout=new QVBoxLayout(&review);
+    QStringList lines{"Nominal geometry, joints and motion. No interference or engineering approval."};
+    for(const auto& body:planned.bodies){
+        QStringList sizes;for(double value:body.size)sizes<<QString::number(value,'g',8);
+        lines<<QStringLiteral("%1 | %2 | %3 | %4 mm").arg(QString::fromStdString(body.number),QString::fromStdString(body.name),body.cylinder?"radius x height":"X x Y x Z",sizes.join(" x "));
+    }
+    lines<<"\nBoth gripper jaws share a component definition and BOM identity."
+         <<"All parts are created together in one undoable operation."
+         <<"Use Assembly > Multi-joint assembly pose workspace to drive the mechanism."
+         <<"Use the existing motion study, interference scans, drawings and BOM tools for further review.";
+    auto* text=new QPlainTextEdit(lines.join('\n'),&review);text->setReadOnly(true);reviewLayout->addWidget(text);
+    auto* reviewButtons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&review);
+    reviewButtons->button(QDialogButtonBox::Ok)->setText("Create 8 components");reviewLayout->addWidget(reviewButtons);
+    connect(reviewButtons,&QDialogButtonBox::accepted,&review,&QDialog::accept);
+    connect(reviewButtons,&QDialogButtonBox::rejected,&review,&QDialog::reject);
+    if(review.exec()!=QDialog::Accepted)return;
+    QString issue;if(!document_.createRobotArm34(dimensions,&issue)){reportError("Robotic arm starter",issue);return;}
+    refresh(true);statusBar()->showMessage("Robotic arm concept created. All eight components can be undone together.",8000);
+}
+
+void MainWindow::showAssemblyPoseWorkspace34(){
+    const auto selected=selectedIds();
+    if(selected.size()!=1){reportError("Assembly pose workspace","Select one component in the intended assembly (any parent or child)." );return;}
+    const QString anchor=selected.first();QStringList ids;QString issue;
+    if(!document_.assemblyPoseScope34(anchor,&ids,&issue)){reportError("Assembly pose workspace",issue);return;}
+    QDialog dialog(this);dialog.setObjectName("S34AssemblyPoseWorkspaceDialog");dialog.setWindowTitle("Multi-joint assembly pose workspace");dialog.resize(850,500);
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* note=new QLabel("Review all movable joints in the selected component hierarchy together. Targets are absolute coordinates in degrees or millimetres. No collision or load certification.",&dialog);
+    note->setWordWrap(true);layout->addWidget(note);
+    auto* table=new QTableWidget(static_cast<int>(ids.size()),5,&dialog);table->setObjectName("S34JointTargetTable");
+    table->setHorizontalHeaderLabels({"Parent","Child","Joint","Limits","Target"});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    table->horizontalHeader()->setStretchLastSection(true);layout->addWidget(table);
+    QVector<QDoubleSpinBox*> targets;
+    for(int row=0;row<ids.size();++row){
+        const auto* part=document_.find(ids[row]);const auto* parent=document_.find(part->assemblyJointParentBodyId);
+        const bool revolute=part->assemblyJointType=="Revolute";
+        const double lo=revolute?part->jointMinimumDegrees:part->jointMinimumMm,hi=revolute?part->jointMaximumDegrees:part->jointMaximumMm;
+        const double current=revolute?part->jointAngleDegrees:part->jointTranslationMm;
+        table->setItem(row,0,new QTableWidgetItem(parent->name));table->setItem(row,1,new QTableWidgetItem(part->name));
+        table->setItem(row,2,new QTableWidgetItem(part->assemblyJointType));
+        table->setItem(row,3,new QTableWidgetItem(QStringLiteral("%1 to %2").arg(lo,0,'g',8).arg(hi,0,'g',8)));
+        auto* spin=new QDoubleSpinBox(table);spin->setObjectName(QStringLiteral("S34JointTarget_%1").arg(row));spin->setDecimals(8);spin->setRange(lo,hi);
+        spin->setSuffix(revolute?" deg":" mm");spin->setValue(current);table->setCellWidget(row,4,spin);targets.append(spin);
+    }
+    auto* checked=new QCheckBox("Check sampled interference against all scene bodies before applying pose",&dialog);
+    checked->setObjectName("S36CheckedPose");checked->setToolTip("Allows contact; rejects positive solid overlap above 0.0001 mm^3. Not a continuous swept-motion or clearance check.");layout->addWidget(checked);
+    auto* sampling=new QComboBox(&dialog);sampling->setObjectName("S36PoseSamples");sampling->addItem("Target pose only",1);sampling->addItem("3 coordinate samples (start, middle, target)",3);sampling->addItem("5 coordinate samples",5);sampling->addItem("9 coordinate samples",9);sampling->setEnabled(false);layout->addWidget(sampling);
+    connect(checked,&QCheckBox::toggled,sampling,[sampling](bool enabled){sampling->setEnabled(enabled);});
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);
+    buttons->button(QDialogButtonBox::Ok)->setText("Preview target pose");layout->addWidget(buttons);
+    auto* home=buttons->addButton("Set all targets to zero",QDialogButtonBox::ActionRole);
+    connect(home,&QPushButton::clicked,&dialog,[&]{for(auto* field:targets)if(field->minimum()<=0&&field->maximum()>=0)field->setValue(0);});
+    auto* sample=buttons->addButton("Load saved motion sample...",QDialogButtonBox::ActionRole);
+    connect(sample,&QPushButton::clicked,&dialog,[&]{
+        bool accepted=false;const double time=QInputDialog::getDouble(&dialog,"Sample assembly motion","Time (seconds):",2,0,3600,4,&accepted);
+        if(!accepted)return;
+        QMap<QString,double> sampled;QString reason;
+        if(!document_.sampleAssemblyTracks34(anchor,time,&sampled,&reason)){
+            QMessageBox::warning(&dialog,"Motion sample",reason);return;
+        }
+        for(int row=0;row<ids.size();++row)targets[row]->setValue(sampled.value(ids[row]));
+    });
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    QMap<QString,double> desired;for(int row=0;row<ids.size();++row)desired.insert(ids[row],targets[row]->value());
+    QString report;bool overlapping=false;const bool checkPose=checked->isChecked();const int sampleCount=sampling->currentData().toInt();
+    const bool reviewed=checkPose?document_.reviewAssemblyPoseChecked36(anchor,desired,false,&report,&overlapping,&issue,sampleCount):document_.reviewAssemblyPose34(anchor,desired,false,&report,&issue);
+    if(!reviewed){reportError("Pose preview",issue);return;}
+    QDialog review(this);review.setObjectName("S34PoseReviewDialog");review.setWindowTitle("Review staged assembly pose");review.resize(720,420);
+    auto* reviewLayout=new QVBoxLayout(&review);auto* text=new QPlainTextEdit(report,&review);text->setReadOnly(true);reviewLayout->addWidget(text);
+    auto* reviewButtons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&review);
+    reviewButtons->button(QDialogButtonBox::Ok)->setText("Apply all joint targets");reviewButtons->button(QDialogButtonBox::Ok)->setEnabled(!overlapping);reviewLayout->addWidget(reviewButtons);
+    connect(reviewButtons,&QDialogButtonBox::accepted,&review,&QDialog::accept);
+    connect(reviewButtons,&QDialogButtonBox::rejected,&review,&QDialog::reject);
+    if(review.exec()!=QDialog::Accepted)return;
+    const bool applied=checkPose?document_.reviewAssemblyPoseChecked36(anchor,desired,true,&report,&overlapping,&issue,sampleCount):document_.reviewAssemblyPose34(anchor,desired,true,&report,&issue);
+    if(!applied){reportError("Pose commit",issue);return;}
+    refresh(true);statusBar()->showMessage("Reviewed nominal pose applied in a single undoable edit.",8000);
+}
+
 void MainWindow::createRevoluteJoint() {
     const QStringList ids=selectedIds();if(ids.size()!=2){reportError("Create revolute joint","Select a parent occurrence first and a child occurrence second.");return;}
     const cad::Part* parent=document_.find(ids[0]);if(!parent){reportError("Create revolute joint","The parent occurrence no longer exists.");return;}
@@ -10044,7 +10646,7 @@ void MainWindow::openCommandSearchWithQuery(const QString& initialQuery) {
             traverse(menu,name);
         }
     }
-    QSettings settings("CADWorkbench","CADWorkbench");
+    QSettings settings(QSettings::defaultFormat(),QSettings::UserScope,"CADWorkbench","CADWorkbench");
     QStringList recent=settings.value("commandSearch/recent").toStringList();
     QStringList favorite=settings.value("commandSearch/favorites").toStringList();
     QDialog dialog(this);
@@ -12123,6 +12725,287 @@ void MainWindow::editFoldedSheetMetal() {
     }
     refresh(true);statusBar()->showMessage("Folded sheet-metal body rebuilt.",6000);
 }
+// Sprint 32 recovery UX is strictly opt-in. Checkpoints are isolated from the
+// active document; turning off the timer never removes recovery history.
+namespace {
+QString sprint32RecoveryDirectory(){
+    const auto qa=qEnvironmentVariable("CADWORKBENCH_QA_PROFILE");
+    if(!qa.isEmpty())return QDir(qa).absoluteFilePath("cad-workbench-recovery-v1");
+    const QString base=QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    return QDir(base).absoluteFilePath("cad-workbench-recovery-v1");
+}
+QString sprint32RecoveryJournal(){
+    return QDir(sprint32RecoveryDirectory()).absoluteFilePath("autosaves.json");
+}
+}
+void MainWindow::configureAutosave32(bool enabled){
+    QSettings settings;
+    if(!enabled){
+        if(autosaveTimer32_)autosaveTimer32_->stop();
+        settings.setValue("recovery32/autosaveOptIn",false);
+        statusBar()->showMessage("Automatic recovery snapshots disabled; existing copies retained.",5000);
+        return;
+    }
+    const QString folder=sprint32RecoveryDirectory();
+    QString failure;
+    if(QFileInfo(folder).isSymLink()||!QDir().mkpath(folder)){
+        failure="Recovery directory is linked or cannot be created.";
+    }else{
+        if(!autosaveTimer32_){
+            autosaveTimer32_=std::make_unique<cad::SceneAutosaveTimer31>(
+                [this]()->const cad::SceneDocument*{return &document_;},
+                folder,sprint32RecoveryJournal(),
+                [this](bool success,const QByteArray&,const QString& error){
+                    if(success){statusBar()->showMessage("Verified detached autosave checkpoint created.",4000);return;}
+                    if(error.startsWith("Unchanged document")||
+                       error.startsWith("Autosave interval"))return;
+                    if(autosaveTimer32_)autosaveTimer32_->stop();
+                    if(autosaveToggle32_){
+                        const QSignalBlocker guard(autosaveToggle32_);
+                        autosaveToggle32_->setChecked(false);
+                    }
+                    QSettings().setValue("recovery32/autosaveOptIn",false);
+                    QMessageBox::warning(this,"Recovery autosave stopped",
+                        "Autosave stopped rather than risking an unverified checkpoint.\n\n"+error);
+                });
+        }
+        if(!autosaveTimer32_->start(5*60*1000,&failure))failure="Autosave timer: "+failure;
+    }
+    if(!failure.isEmpty()){
+        if(autosaveToggle32_){const QSignalBlocker guard(autosaveToggle32_);
+            autosaveToggle32_->setChecked(false);}
+        settings.setValue("recovery32/autosaveOptIn",false);
+        QMessageBox::warning(this,"Autosave not enabled",failure);
+        return;
+    }
+    settings.setValue("recovery32/autosaveOptIn",true);
+    statusBar()->showMessage("Opt-in recovery autosave enabled (5-minute interval).",6000);
+}
+void MainWindow::createRecoveryCheckpoint32(){
+    const QString folder=sprint32RecoveryDirectory();
+    if(QFileInfo(folder).isSymLink()||!QDir().mkpath(folder)){
+        reportError("Recovery checkpoint","Cannot safely create recovery directory.");return;
+    }
+    if(QMessageBox::question(this,"Create recovery checkpoint",
+        "Save a detached copy of the current in-memory design, including unsaved edits?\n"
+        "The active document, its undo stack, and existing recovery files will not be changed.",
+        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    QByteArray receipt;QString error;
+    if(!cad::createDetachedSceneAutosave31(document_,folder,sprint32RecoveryJournal(),
+        QDateTime::currentMSecsSinceEpoch(),1000,&manualRecoveryState32_,&receipt,&error)){
+        reportError("Recovery checkpoint",error);return;
+    }
+    const auto result=QJsonDocument::fromJson(receipt).object();
+    QMessageBox::information(this,"Verified recovery snapshot",
+        "Recovery journal updated; active document unchanged.\n\nSnapshot: "+
+        result.value("checkpoint_path").toString());
+}
+void MainWindow::browseRecoveryCheckpoints32(){
+    QVector<cad::SceneRecoveryItem32> entries;QString error;
+    if(!cad::inspectSceneRecovery32(sprint32RecoveryJournal(),&entries,&error)){
+        reportError("Recovery browser",error+"\n\nNo existing checkpoints were modified.");return;
+    }
+    QDialog dialog(this);dialog.setWindowTitle("Verified CADWorkbench recovery checkpoints");
+    dialog.resize(980,440);
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* explanation=new QLabel("Select a SHA-256 verified checkpoint. Restoring creates a NEW folder "
+        "and does not open or overwrite the active design.",&dialog);
+    explanation->setWordWrap(true);layout->addWidget(explanation);
+    auto* table=new QTableWidget(entries.size(),5,&dialog);
+    table->setHorizontalHeaderLabels({"#","Created","Source document","Integrity","Size (bytes)"});
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->horizontalHeader()->setStretchLastSection(true);
+    for(int row=0;row<entries.size();++row){
+        const auto& item=entries[row];
+        const QStringList cells={QString::number(item.serial),
+            QDateTime::fromMSecsSinceEpoch(item.createdMs).toString(Qt::ISODate),
+            item.sourcePath.isEmpty()?"Unsaved design":item.sourcePath,
+            item.verified?"SHA-256 VERIFIED":"BLOCKED: "+item.reason,
+            QString::number(item.bytes)};
+        for(int column=0;column<cells.size();++column)
+            table->setItem(row,column,new QTableWidgetItem(cells[column]));
+    }
+    layout->addWidget(table);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
+    auto* restore=buttons->addButton("Restore verified copy to new folder...",QDialogButtonBox::ActionRole);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(restore,&QPushButton::clicked,&dialog,[this,table,&dialog,&entries]{
+        const int index=table->currentRow();
+        if(index<0||index>=entries.size()||!entries[index].verified){
+            QMessageBox::warning(&dialog,"Cannot restore","Select a SHA-256 verified snapshot.");return;
+        }
+        const QString parent=QFileDialog::getExistingDirectory(&dialog,
+            "Choose parent folder for a NEW recovery directory",QDir::homePath());
+        if(parent.isEmpty())return;
+        const QString dest=QDir(parent).absoluteFilePath("CADWorkbench_Recovery32_"+
+            QUuid::createUuid().toString(QUuid::WithoutBraces));
+        if(QMessageBox::question(&dialog,"Restore isolated copy",
+            "Create a NEW directory and copy this verified design?\n\n"+dest,
+            QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        QByteArray receipt;QString failure;
+        if(!cad::restoreSceneRecovery32(sprint32RecoveryJournal(),entries[index].serial,
+                dest,&receipt,&failure)){
+            QMessageBox::warning(&dialog,"Recovery rejected",failure);return;
+        }
+        QMessageBox::information(&dialog,"Recovery copy ready",
+            "The active design is unchanged. Open this new project manually after review:\n\n"+
+            QJsonDocument::fromJson(receipt).object().value("restored_path").toString());
+    });
+    layout->addWidget(buttons);
+    dialog.exec();
+}
+// Sprint 33: a read-only snapshot for native UI acceptance. It does NOT mark
+// engineering approval or alter geometry, drawings, recovery, or undo history.
+void MainWindow::showUiTestingReadiness33(){
+    const cad::DocumentAuditReport audit=cad::runDocumentAudit(document_);
+    const quint64 beforeRevision=document_.documentRevisionSerial();
+    const bool wasDirty=document_.dirty();
+    const QString beforePath=document_.path();
+    QJsonObject snapshot;
+    snapshot.insert("schema","cadworkbench-s33-ui-diagnostic-v1");
+    snapshot.insert("generated_utc",QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+    snapshot.insert("project_path",beforePath);
+    snapshot.insert("document_revision",QString::number(beforeRevision));
+    snapshot.insert("unsaved_edits",wasDirty);
+    snapshot.insert("body_count",document_.parts().size());
+    const QStringList assemblyGroups=document_.assemblyGroupPaths();
+    snapshot.insert("assembly_group_count",assemblyGroups.size());
+    snapshot.insert("audit_errors",audit.errorCount);
+    snapshot.insert("audit_warnings",audit.warningCount);
+    snapshot.insert("audit_information",audit.informationCount);
+    snapshot.insert("recovery_autosave_opt_in",autosaveToggle32_&&autosaveToggle32_->isChecked());
+    snapshot.insert("recovery_timer_active",autosaveTimer32_&&autosaveTimer32_->active());
+    snapshot.insert("engineering_approval",false);
+    snapshot.insert("native_test_verification","NOT_RECORDED_BY_THIS_DIALOG");
+    QJsonArray drawingRows;
+    QDialog dialog(this);
+    dialog.setObjectName("S33UiTestReadinessDialog");
+    dialog.setWindowTitle("Sprint 33 engineering UI test readiness (read-only)");
+    dialog.resize(1000,600);
+    auto* layout=new QVBoxLayout(&dialog);
+    const auto summary=QStringLiteral(
+        "Bodies: %1   |   Scene revision: %2   |   Unsaved edits: %3   |   Assembly groups: %4\n"
+        "Document audit: %5 errors, %6 warnings   |   Autosave timer: %7\n"
+        "This panel is diagnostic evidence, not design approval or a native test result.")
+        .arg(document_.parts().size()).arg(beforeRevision)
+        .arg(wasDirty?"YES":"NO").arg(assemblyGroups.size())
+        .arg(audit.errorCount).arg(audit.warningCount)
+        .arg(autosaveTimer32_&&autosaveTimer32_->active()?"ACTIVE":"INACTIVE");
+    auto* description=new QLabel(summary,&dialog);
+    description->setObjectName("S33UiTestReadinessSummary");
+    description->setWordWrap(true);
+    layout->addWidget(description);
+    auto* table=new QTableWidget(&dialog);
+    table->setObjectName("S33UiTestDrawingTable");
+    table->setColumnCount(5);
+    table->setHorizontalHeaderLabels({"Sheet owner","Source status","Source bodies","Stale annotations","Missing bodies"});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setAlternatingRowColors(true);
+    table->horizontalHeader()->setStretchLastSection(true);
+    int staleCount=0,missingCount=0,annotationCount=0;
+    for(const cad::Part& part:document_.parts()){
+        if(!part.hasDrawingSettings)continue;
+        const auto state=document_.drawingSheetSourceStatus(part.id);
+        QString label;
+        switch(state.state){
+            case cad::DrawingSourceState::Current: label="CURRENT";break;
+            case cad::DrawingSourceState::Stale: label="STALE";++staleCount;break;
+            case cad::DrawingSourceState::MissingBodies: label="MISSING";++missingCount;break;
+            case cad::DrawingSourceState::NoSavedSheet: label="NO SAVED SHEET";break;
+        }
+        annotationCount+=state.staleAnnotationIds.size();
+        const QStringList cols={part.id,label,QString::number(state.sourceBodyIds.size()),
+            QString::number(state.staleAnnotationIds.size()),state.missingSourceBodyIds.join(", ")};
+        const int row=table->rowCount();table->insertRow(row);
+        for(int col=0;col<cols.size();++col)
+            table->setItem(row,col,new QTableWidgetItem(cols[col]));
+        QJsonObject sheet;
+        sheet.insert("owner_body_id",part.id);
+        sheet.insert("status",label);
+        sheet.insert("source_body_count",state.sourceBodyIds.size());
+        sheet.insert("stale_annotation_count",state.staleAnnotationIds.size());
+        sheet.insert("missing_source_body_ids",QJsonArray::fromStringList(state.missingSourceBodyIds));
+        drawingRows.append(sheet);
+    }
+    snapshot.insert("drawing_sheet_count",table->rowCount());
+    snapshot.insert("stale_sheet_count",staleCount);
+    snapshot.insert("missing_sheet_count",missingCount);
+    snapshot.insert("stale_annotation_count",annotationCount);
+    snapshot.insert("drawings",drawingRows);
+    layout->addWidget(table,1);
+    auto* controls=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
+    auto* exportButton=controls->addButton("Export read-only diagnostic JSON...",QDialogButtonBox::ActionRole);
+    exportButton->setObjectName("S33ExportDiagnosticJsonButton");
+    auto* auditButton=controls->addButton("Open project health audit...",QDialogButtonBox::ActionRole);
+    auditButton->setObjectName("S33OpenDocumentAuditButton");
+    auto* recoveryButton=controls->addButton("Browse recovery snapshots...",QDialogButtonBox::ActionRole);
+    recoveryButton->setObjectName("S33OpenRecoveryBrowserButton");
+    auto* selectDrawing=controls->addButton("Select drawing owner in model",QDialogButtonBox::ActionRole);
+    selectDrawing->setObjectName("S33SelectDrawingOwnerButton");
+    connect(controls,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(exportButton,&QPushButton::clicked,&dialog,[&]{
+        const QString filename=QFileDialog::getSaveFileName(&dialog,
+            "Export engineering UI diagnostic","CADWorkbench_S33_UI_Diagnostic.json","JSON (*.json)");
+        if(filename.isEmpty())return;
+        if(QFileInfo(filename).isSymLink()||
+           QFileInfo(filename).suffix().compare("json",Qt::CaseInsensitive)!=0||
+           (!beforePath.isEmpty()&&
+            QDir::cleanPath(QFileInfo(filename).absoluteFilePath()).compare(
+                QDir::cleanPath(QFileInfo(beforePath).absoluteFilePath()),
+                Qt::CaseInsensitive)==0)){
+            QMessageBox::warning(&dialog,"Unsafe diagnostic destination",
+                "Choose an ordinary .json evidence file, never the active CAD scene or a symbolic link.");
+            return;
+        }
+        if(document_.documentRevisionSerial()!=beforeRevision||document_.path()!=beforePath||
+           document_.dirty()!=wasDirty){
+            QMessageBox::warning(&dialog,"Document changed",
+                "The document changed since this diagnostic was captured. Reopen this panel.");return;
+        }
+        QSaveFile file(filename);file.setDirectWriteFallback(false);
+        const QByteArray data=QJsonDocument(snapshot).toJson(QJsonDocument::Indented);
+        if(!file.open(QIODevice::WriteOnly)||file.write(data)!=data.size()||!file.commit()){
+            file.cancelWriting();QMessageBox::warning(&dialog,"Export failed",
+                "Cannot write diagnostic evidence atomically.");return;
+        }
+        QMessageBox::information(&dialog,"Diagnostic exported",
+            "Read-only diagnostic JSON saved. No model or review state changed.");
+    });
+    connect(auditButton,&QPushButton::clicked,&dialog,[&]{showDocumentAudit();});
+    connect(recoveryButton,&QPushButton::clicked,&dialog,[&]{browseRecoveryCheckpoints32();});
+    connect(selectDrawing,&QPushButton::clicked,&dialog,[&]{
+        const int row=table->currentRow();
+        if(row<0||!table->item(row,0)){
+            QMessageBox::information(&dialog,"Select drawing","Select a saved drawing row first.");return;
+        }
+        const QString owner=table->item(row,0)->text();
+        if(!document_.find(owner)){
+            QMessageBox::warning(&dialog,"Missing drawing owner",
+                "The drawing owner no longer exists. Reopen the diagnostic.");return;
+        }
+        if(browserFilter_)browserFilter_->clear();
+        {
+            const QSignalBlocker guard(tree_);
+            tree_->clearSelection();
+            QTreeWidgetItemIterator iterator(tree_);
+            for(;*iterator;++iterator){
+                QTreeWidgetItem* item=*iterator;
+                if(item->data(0,Qt::UserRole).toString()==owner){
+                    item->setSelected(true);tree_->scrollToItem(item);break;
+                }
+            }
+        }
+        viewport_->selectIds({owner});
+        updateInspector({owner});updateContextActions();updateFeatureTimeline();
+        statusBar()->showMessage("Selected drawing source owner for inspection and manual repair.",6000);
+        dialog.accept();
+    });
+    layout->addWidget(controls);
+    dialog.exec();
+}
 bool MainWindow::saveFile(bool as) {
     QString path = document_.path();
     if (as || path.isEmpty()) path = QFileDialog::getSaveFileName(this,"Save project",path,"CADWorkbench (*.cadscene)");
@@ -12682,7 +13565,7 @@ bool MainWindow::maybeSave() {
     return true;
 }
 void MainWindow::closeEvent(QCloseEvent* event) {
-    if(maybeSave()){saveWorkspaceLayout();event->accept();}
+    if(maybeSave()){if(autosaveTimer32_)autosaveTimer32_->stop();saveWorkspaceLayout();event->accept();}
     else event->ignore();
 }
 
@@ -12691,7 +13574,7 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 // Usability workspace commands. Persist only UI state, never geometry or saved
 // CAD metadata, and never treat a QSettings layout as an engineering revision.
 void MainWindow::restoreWorkspaceLayout() {
-    QSettings settings("CADWorkbench","CADWorkbench");
+    QSettings settings(QSettings::defaultFormat(),QSettings::UserScope,"CADWorkbench","CADWorkbench");
     const QByteArray geometry=settings.value("ui/workspace/geometry").toByteArray();
     const QByteArray state=settings.value("ui/workspace/docks").toByteArray();
     if(!geometry.isEmpty())restoreGeometry(geometry);
@@ -12702,13 +13585,13 @@ void MainWindow::restoreWorkspaceLayout() {
     }
 }
 void MainWindow::saveWorkspaceLayout() {
-    QSettings settings("CADWorkbench","CADWorkbench");
+    QSettings settings(QSettings::defaultFormat(),QSettings::UserScope,"CADWorkbench","CADWorkbench");
     settings.setValue("ui/workspace/geometry",saveGeometry());
     settings.setValue("ui/workspace/docks",saveState());
     if(workspaceSelector_)settings.setValue("ui/workspace/active",workspaceSelector_->currentIndex());
 }
 void MainWindow::resetWorkspaceLayout() {
-    QSettings settings("CADWorkbench","CADWorkbench");
+    QSettings settings(QSettings::defaultFormat(),QSettings::UserScope,"CADWorkbench","CADWorkbench");
     settings.remove("ui/workspace");
     if(browserDock_){browserDock_->setFloating(false);browserDock_->show();
         addDockWidget(Qt::LeftDockWidgetArea,browserDock_);}
@@ -12829,7 +13712,7 @@ void MainWindow::updateFeatureTimeline() {
 void MainWindow::rememberRecentProject(const QString& path) {
     if(path.isEmpty())return;
     const QString absolute=QFileInfo(path).absoluteFilePath();
-    QSettings settings("CADWorkbench","CADWorkbench");
+    QSettings settings(QSettings::defaultFormat(),QSettings::UserScope,"CADWorkbench","CADWorkbench");
     QStringList recent=settings.value("ui/recentProjects").toStringList();
     recent.removeAll(absolute);
     recent.prepend(absolute);
@@ -12840,7 +13723,7 @@ void MainWindow::rememberRecentProject(const QString& path) {
 void MainWindow::rebuildRecentProjectsMenu() {
     if(!recentProjectsMenu_)return;
     recentProjectsMenu_->clear();
-    const QStringList recent=QSettings("CADWorkbench","CADWorkbench")
+    const QStringList recent=QSettings(QSettings::defaultFormat(),QSettings::UserScope,"CADWorkbench","CADWorkbench")
         .value("ui/recentProjects").toStringList();
     if(recent.isEmpty()){
         QAction* empty=recentProjectsMenu_->addAction("No recent projects");
@@ -12857,7 +13740,7 @@ void MainWindow::rebuildRecentProjectsMenu() {
     }
     recentProjectsMenu_->addSeparator();
     recentProjectsMenu_->addAction("Clear recent list",this,[this]{
-        QSettings("CADWorkbench","CADWorkbench").remove("ui/recentProjects");
+        QSettings(QSettings::defaultFormat(),QSettings::UserScope,"CADWorkbench","CADWorkbench").remove("ui/recentProjects");
         rebuildRecentProjectsMenu();
     });
 }

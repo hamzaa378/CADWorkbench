@@ -1,0 +1,9 @@
+OCP reference: 7.9.3.1
+PASS (30, 60, 0.1, 0.05, 4): 9 definitions, 33 actual geometry operations, 23 occurrences, candidate pairs/max overlap=(45, 0.0)
+PASS independent reference STEP roundtrip: 23 solids
+PASS rotor angle 45: candidate pairs/max overlap=(45, 0.0)
+PASS rotor angle 90: candidate pairs/max overlap=(45, 0.0)
+PASS rotor angle 137: candidate pairs/max overlap=(45, 0.0)
+PASS (20, 45, 0.05, 0.02, 8): 9 definitions, 41 actual geometry operations, 39 occurrences, candidate pairs/max overlap=(97, 0.0)
+PASS (50, 100, 0.3, 0.2, 6): 9 definitions, 37 actual geometry operations, 31 occurrences, candidate pairs/max overlap=(61, 0.0)
+PASS independent kernel replay; Windows native C++ and UI remain pending.

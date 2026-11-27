@@ -15,6 +15,7 @@
 #include "LinkedBodyGraph.h"
 #include "MeshRepair.h"
 #include "ShapeFeatureTree.h"
+#include "SketchTopologyRevisionPolicy.h"
 #include "DrawingSheet.h" // explicit geometry-checked drawing annotation review
 #include "BooleanReferenceLineage.h"
 #include "BooleanLineagePath.h"
@@ -7465,6 +7466,169 @@ bool SceneDocument::updateConstrainedPolygonExtrusion(const QString& partId,cons
     return true;
 }
 
+namespace {
+std::vector<sketch_topology::Entity> sketchEntities(const SketchModel& sketch){
+    std::vector<sketch_topology::Entity> output;
+    const auto key=[](const QString& s){return s.toUtf8().toStdString();};
+    for(const auto& point:sketch.points)output.push_back({key(point.id),"point",{}});
+    for(const auto& segment:sketch.segments)
+        output.push_back({key(segment.id),"segment",{key(segment.startPointId),key(segment.endPointId)}});
+    for(const auto& arc:sketch.arcs)
+        output.push_back({key(arc.id),"arc",{key(arc.startPointId),key(arc.endPointId),key(arc.midpointId)}});
+    for(const auto& spline:sketch.splines)
+        output.push_back({key(spline.id),"spline",{key(spline.startPointId),key(spline.endPointId),
+                     key(spline.control1PointId),key(spline.control2PointId)}});
+    for(const auto& circle:sketch.circles)
+        output.push_back({key(circle.id),"circle",{key(circle.centerPointId)}});
+    return output;
+}
+std::vector<std::string> sketchBoundary(const QStringList& ids){
+    std::vector<std::string> result;
+    result.reserve(ids.size());
+    for(const auto& id:ids)result.push_back(id.toUtf8().toStdString());
+    return result;
+}
+QJsonArray sortedJsonArray(QStringList ids){
+    ids.removeDuplicates();ids.sort();QJsonArray a;
+    for(const QString& id:ids)a.append(id);
+    return a;
+}
+}
+
+bool SceneDocument::stageConstrainedSketchBatch(
+    const QMap<QString,SketchExtrusionRevision>& edits,QVector<Part>* staged,
+    QStringList* changedIds,QString* error) const{
+    if(!staged||!changedIds||edits.empty()||edits.size()>16){
+        setError(error,"Sketch batch requires 1-16 bodies and valid outputs.");return false;
+    }
+    QVector<Part> pending=parts_;
+    QMap<QString,int> positions;
+    for(int i=0;i<pending.size();++i)positions.insert(pending[i].id,i);
+    for(auto it=edits.cbegin();it!=edits.cend();++it){
+        const int index=positions.value(it.key(),-1);
+        if(index<0||!pending[index].hasConstrainedPolygonDefinition){
+            setError(error,"Sketch revision root is missing or not a saved editable sketch: "+it.key());return false;
+        }
+        const Part& before=parts_.at(index);
+        const SketchExtrusionRevision& edit=it.value();
+        if(before.geometryToken!=before.constrainedPolygonGeometryToken||
+           (before.hasShapeFeatureTree&&!shapeFeatureTreeCurrent(it.key()))||
+           before.hasInterleavedHistory){
+            setError(error,"Sketch history is stale or uses an unsupported layered rebuild: "+it.key());return false;
+        }
+        sketch_topology::Ledger ledger;
+        ledger.oldEntities=sketchEntities(before.constrainedPolygonSketch);
+        ledger.newEntities=sketchEntities(edit.sketch);
+        ledger.oldBoundary=sketchBoundary(before.constrainedPolygonBoundary);
+        ledger.newBoundary=sketchBoundary(edit.boundaryPointIds);
+        sketch_topology::Resolution identities;
+        std::string problem;
+        if(!sketch_topology::validate(ledger,&identities,&problem)){
+            setError(error,"Sketch topology changed; reassociate affected references explicitly: "+
+                             it.key()+": "+QString::fromStdString(problem));return false;
+        }
+        const bool same=before.constrainedPolygonDepthMm==edit.depthMm&&
+            sketchModelToJson(before.constrainedPolygonSketch)==sketchModelToJson(edit.sketch)&&
+            before.constrainedPolygonBoundary==edit.boundaryPointIds&&
+            sketchPlaneToJson(before.constrainedPolygonPlane)==sketchPlaneToJson(edit.plane);
+        if(same)continue;
+        TopoDS_Shape base,built;
+        QVector<TopoDS_Shape> intermediate;
+        if(!buildSketchExtrusion(edit.sketch,edit.boundaryPointIds,edit.depthMm,edit.plane,&base,error))
+            return false;
+        if(before.hasShapeFeatureTree){
+            if(!rebuildShapeFeatureTree(base,before.isSurfaceBody,before.shapeFeatureNodes,
+                                       &built,error,nullptr,&intermediate)){
+                if(error)*error="Dependent shape-feature rebuild failed: "+*error;
+                return false;
+            }
+        }else built=base;
+        Part& current=pending[index];
+        current.shape=built;
+        current.geometryToken=generatedId();
+        current.constrainedPolygonGeometryToken=current.geometryToken;
+        current.constrainedPolygonSketch=edit.sketch;
+        current.constrainedPolygonBoundary=edit.boundaryPointIds;
+        current.constrainedPolygonDepthMm=edit.depthMm;
+        current.constrainedPolygonPlane=edit.plane;
+        if(current.hasShapeFeatureTree){
+            current.shapeFeatureBase=base;
+            current.shapeFeatureCachedOutputs=std::move(intermediate);
+            current.shapeFeatureGeometryToken=current.geometryToken;
+        }
+    }
+    // Do not update dependents after EACH root: that can transiently invalidate
+    // a Boolean/linked feature even when all final roots are valid together.
+    if(!propagateLinkedBodies(&pending,error))return false;
+    QStringList changed;
+    for(const Part& after:pending){
+        const auto it=positions.constFind(after.id);
+        if(it==positions.cend()){
+            setError(error,"Sketch batch altered the document body inventory.");return false;
+        }
+        if(parts_.at(it.value()).geometryToken!=after.geometryToken)changed.append(after.id);
+    }
+    if(changed.empty()){
+        setError(error,"Sketch batch contains no geometry changes.");return false;
+    }
+    *staged=std::move(pending);
+    *changedIds=std::move(changed);
+    if(error)error->clear();
+    return true;
+}
+
+bool SceneDocument::previewConstrainedSketchBatch(
+    const QMap<QString,SketchExtrusionRevision>& edits,QByteArray* report,QString* error) const{
+    if(!report){setError(error,"Missing sketch preview output.");return false;}
+    QVector<Part> pending;QStringList changed;
+    if(!stageConstrainedSketchBatch(edits,&pending,&changed,error))return false;
+    SceneDocument detached;
+    detached.parts_=std::move(pending);
+    detached.drawingReadinessPolicy_=drawingReadinessPolicy_;
+    QStringList sheets,annotations,assembly;
+    for(const Part& after:detached.parts_){
+        if(after.hasDrawingSettings){
+            const auto earlier=drawingSheetSourceStatus(after.id);
+            const auto updated=detached.drawingSheetSourceStatus(after.id);
+            if(earlier.state==DrawingSourceState::Current&&
+               updated.state!=DrawingSourceState::Current)sheets.append(after.id);
+            for(const auto& id:updated.staleAnnotationIds)
+                if(!earlier.staleAnnotationIds.contains(id))
+                    annotations.append(after.id+QStringLiteral(":")+id);
+        }
+        if(!changed.contains(after.id))continue;
+        if(!after.assemblyPath.isEmpty()||!after.assemblyJointType.isEmpty()||
+           !after.assemblyJointParentBodyId.isEmpty()||
+           !liveRigidMateFixed_.isEmpty()||!liveArticulatedFixed_.isEmpty())assembly.append(after.id);
+        for(const auto& child:detached.parts_)
+            if(child.assemblyJointParentBodyId==after.id)assembly.append(child.id);
+    }
+    QJsonArray roots;
+    for(auto it=edits.cbegin();it!=edits.cend();++it)roots.append(it.key());
+    QJsonObject result;
+    result.insert("schema","cad-sketch-batch-preview-v1");
+    result.insert("mode","READ_ONLY");
+    result.insert("roots",roots);
+    result.insert("changed_bodies",sortedJsonArray(changed));
+    result.insert("newly_stale_sheets",sortedJsonArray(sheets));
+    result.insert("newly_stale_annotations",sortedJsonArray(annotations));
+    result.insert("assembly_members_requiring_review",sortedJsonArray(assembly));
+    result.insert("occt_face_edge_names_preserved",false);
+    // Explicitly mark stale engineering work; do NOT refresh sheets, retarget
+    // edge witnesses, approve clearance, or modify saved assembly definitions.
+    *report=QJsonDocument(result).toJson(QJsonDocument::Compact);
+    if(error)error->clear();return true;
+}
+
+bool SceneDocument::setConstrainedSketchBatch(
+    const QMap<QString,SketchExtrusionRevision>& edits,QString* error){
+    QVector<Part> pending;QStringList changed;
+    if(!stageConstrainedSketchBatch(edits,&pending,&changed,error))return false;
+    checkpoint(); // One successful multi-root rebuild -> ONE undo operation.
+    parts_=std::move(pending);
+    if(error)error->clear();return true;
+}
+
 bool SceneDocument::addParametricRectangularExtrusionAt(double originX,double originY,double width,double height,double depth,QString* error) {
     if(!finiteOffset(originX)||!finiteOffset(originY)||!finitePositive(width)||!finitePositive(height)||!finitePositive(depth)){
         setError(error,"Sketch origin coordinates must be finite and within ±1,000,000 mm; width, height, and depth must be positive dimensions up to 1,000,000 mm.");return false;
@@ -11973,6 +12137,11 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
                 }
                 item.insert("linked_folded_flat_blank",flatLink);
             }
+            if(!part.industrialStageRecipe36.isEmpty())item.insert("industrial_stage_recipe_36",part.industrialStageRecipe36);
+            if(!part.cartesianMachineRecipe37.isEmpty())item.insert("cartesian_machine_recipe_37",part.cartesianMachineRecipe37);
+            if(!part.industrialRobotRecipe38.isEmpty())item.insert("industrial_robot_recipe_38",part.industrialRobotRecipe38);
+            if(!part.bridgeGantryRecipe40.isEmpty())item.insert("bridge_gantry_recipe_40",part.bridgeGantryRecipe40);
+            if(!part.frameMemberRecipe41.isEmpty())item.insert("frame_member_recipe_41",part.frameMemberRecipe41);
             item.insert("component_definition_id",part.componentDefinitionId);
             item.insert("component_name",part.componentName);
             item.insert("occurrence_id",part.occurrenceId);
@@ -12819,6 +12988,34 @@ bool SceneDocument::load(const QString& path, QString* error) {
             if (schema == kSchema6 || schema == kSchema7 || schema == kSchema8 || schema == kSchema9 || schema == kSchema10 || schema == kSchema11 || schema == kSchema12 || schema == kSchema13 || schema == kSchema14 || schema == kSchema15 || (schema == kSchema16 || schema == kSchema17 || schema == kSchema18 || schema == kSchema19 || schema == kSchema20 || (schema == kSchema21 || (schema == kSchema22 || (schema==kSchema23||schema==kSchema24))))) {
                 const QJsonObject itemObject=value.toObject();
                 Part& loaded=candidate.last();
+                if(itemObject.contains("industrial_stage_recipe_36")){
+                    const auto raw=itemObject.value("industrial_stage_recipe_36");
+                    if(schema!=kSchema24||!raw.isObject()||raw.toObject().value("schema").toString()!="cad-industrial-stage-36-v1"||
+                       QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>32768){
+                        setError(error,"Invalid generated linear-stage recipe extension.");return false;
+                    }
+                    loaded.industrialStageRecipe36=raw.toObject();
+                }
+                if(itemObject.contains("cartesian_machine_recipe_37")){
+                    const auto raw=itemObject.value("cartesian_machine_recipe_37");
+                    if(schema!=kSchema24||!raw.isObject()||raw.toObject().value("schema").toString()!="cad-cartesian-machine-37-v1"||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>32768){setError(error,"Invalid Cartesian machine recipe extension.");return false;}
+                    loaded.cartesianMachineRecipe37=raw.toObject();
+                }
+                if(itemObject.contains("industrial_robot_recipe_38")){
+                    const auto raw=itemObject.value("industrial_robot_recipe_38");
+                    if(schema!=kSchema24||!raw.isObject()||raw.toObject().value("schema").toString()!="cad-industrial-robot-38-v1"||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>32768){setError(error,"Invalid industrial robot recipe extension.");return false;}
+                    loaded.industrialRobotRecipe38=raw.toObject();
+                }
+                if(itemObject.contains("bridge_gantry_recipe_40")){
+                    const auto raw=itemObject.value("bridge_gantry_recipe_40");
+                    if(schema!=kSchema24||!raw.isObject()||raw.toObject().value("schema").toString()!="cad-bridge-gantry-40-v1"||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>32768){setError(error,"Invalid bridge gantry recipe extension.");return false;}
+                    loaded.bridgeGantryRecipe40=raw.toObject();
+                }
+                if(itemObject.contains("frame_member_recipe_41")){
+                    const auto raw=itemObject.value("frame_member_recipe_41");
+                    if(schema!=kSchema24||!raw.isObject()||raw.toObject().value("schema").toString()!="cad-frame-member-41-v1"||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>4096){setError(error,"Invalid structural member recipe extension.");return false;}
+                    loaded.frameMemberRecipe41=raw.toObject();
+                }
                 loaded.componentDefinitionId=itemObject.value("component_definition_id").toString().trimmed();
                 loaded.componentName=itemObject.value("component_name").toString().trimmed();
                 loaded.occurrenceId=itemObject.value("occurrence_id").toString().trimmed();

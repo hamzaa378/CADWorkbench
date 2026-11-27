@@ -1,0 +1,4 @@
+#include "BridgeGantry40.h"
+#include <iomanip>
+#include <iostream>
+int main(int argc,char** argv){using namespace cad::bridge40;Dimensions d;if(argc==7)d={std::stod(argv[1]),std::stod(argv[2]),std::stod(argv[3]),std::stod(argv[4]),std::stod(argv[5]),std::stod(argv[6])};Layout l;if(!make(d,&l))return 1;std::cout<<std::setprecision(17);for(const auto& f:l.defs){std::cout<<"DEF "<<f.number<<' '<<f.volume<<'\n';for(auto o:f.ops)std::cout<<"OP "<<int(o.kind)<<' '<<o.cut<<' '<<o.at.x<<' '<<o.at.y<<' '<<o.at.z<<' '<<o.a<<' '<<o.b<<' '<<o.c<<'\n';}for(auto b:l.bodies)std::cout<<"BODY "<<b.definition<<'\n';for(int c=-1;c<8;++c){std::array<double,3> q{};for(int a=0;a<3;++a)q[a]=c<0?0:((c&(1<<a))?1:-1)*l.travel[a];std::vector<Point> p;if(!replay(l,q,&p))return 2;std::cout<<"POSE\n";for(auto a:p)std::cout<<"AT "<<a.x<<' '<<a.y<<' '<<a.z<<'\n';}}

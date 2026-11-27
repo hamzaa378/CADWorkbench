@@ -1,7 +1,9 @@
 #pragma once
 #include "core/SceneDocument.h"
+#include "core/DetachedAutosave31.h"
 #include <QMainWindow>
 #include <functional>
+#include <memory>
 #include <QList>
 
 class CadViewport;
@@ -95,6 +97,7 @@ private:
     void addParametricAllEdgeFillet();
     void editNamedParameter();
     void editParametricFeatureSuppressionBatch();
+    void showEngineeringEquations39();
     void editNamedParameterBatch();
     void exploreParametricDesignAlternatives();
     void showConfigurationStudy();
@@ -118,6 +121,25 @@ private:
     void linearPatternSelectedComponentOccurrence();
     void circularPatternSelectedComponentOccurrence();
     void createRigidJoint();
+    void placeAssemblyChecked36();
+    void createIndustrialLinearStage36();
+    void reviseIndustrialLinearStage36();
+    void showIndustrialLinearStageDialog36(bool revise);
+    void createIndustrialShaft35();
+    void createIndustrialRobot38();
+    void createBridgeGantry40();
+    void reviseBridgeGantry40();
+    void showBridgeGantry40(bool revise);
+    void reviseIndustrialRobot38();
+    void showIndustrialRobot38(bool revise);
+    void planIndustrialRobotPose39();
+    void planIndustrialRobotTarget38();
+    void exportIndustrialRobotWorksheet38();
+    void createCartesianMachine37();
+    void reviseCartesianMachine37();
+    void showCartesianMachine37(bool revise);
+    void createRobotArmStarter34();
+    void showAssemblyPoseWorkspace34();
     void createRevoluteJoint();
     void driveSelectedRevoluteJoint();
     void createPrismaticJoint();
@@ -137,6 +159,7 @@ private:
     void showPartsReports();
     void runStandardsCheck();
     void showDocumentAudit();
+    void showUiTestingReadiness33();
     void isolateSelectedBodies();
     void showAllBodies();
     void rememberRecentProject(const QString& path);
@@ -207,6 +230,9 @@ private:
     void showAssemblyMassProperties();
     void showEngineeringWorkbench();
     void showGuidedEngineeringStudies();
+    void showLinearStockPlan39();
+    void showTransmission41();
+    void createFrameMembers41();
     void showWorkshopPlanning();
     void diagnoseSelectedBody();
     void measureSelectedBodySection();
@@ -253,6 +279,9 @@ private:
     void createFoldedSheetMetal();
     void createLinkedFoldedFlatBlank();
     void editLinkedFoldedFlatDevelopment();
+    void configureAutosave32(bool enabled);
+    void createRecoveryCheckpoint32();
+    void browseRecoveryCheckpoints32();
     bool saveFile(bool as = false);
     void exportFile(bool step);
     bool maybeSave();
@@ -263,6 +292,9 @@ private:
     bool requireBodyMode(const QString& action);
 
     cad::SceneDocument document_;
+    std::unique_ptr<cad::SceneAutosaveTimer31> autosaveTimer32_;
+    cad::autosave31::State manualRecoveryState32_;
+    QAction* autosaveToggle32_ = nullptr;
     CadViewport* viewport_ = nullptr;
     QTreeWidget* tree_ = nullptr;
     QTreeWidget* assemblyTree_ = nullptr;

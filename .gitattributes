@@ -1,6 +1,6 @@
 # Stable source hash verification across Git for Windows and Linux.
 # All shipped source text uses LF even when edited on Windows.
-* text=auto
+* text=auto eol=lf
 *.cpp text eol=lf
 *.h text eol=lf
 *.py text eol=lf

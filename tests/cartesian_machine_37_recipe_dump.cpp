@@ -1,0 +1,4 @@
+#include "core/CartesianMachine37.h"
+#include <iostream>
+#include <iomanip>
+int main(int argc,char** argv){using namespace cad::cartesian37;Dimensions d;if(argc==6)d={std::stod(argv[1]),std::stod(argv[2]),std::stod(argv[3]),std::stod(argv[4]),std::stod(argv[5])};else if(argc!=1)return 2;Layout p;std::string why;if(!make(d,&p,&why)){std::cerr<<why;return 1;}std::cout<<std::setprecision(17);std::cout<<"TRAVEL "<<p.travel[0]<<' '<<p.travel[1]<<' '<<p.travel[2]<<'\n';for(auto& def:p.definitions){std::cout<<"DEF "<<def.number<<' '<<def.volume<<'\n';for(auto& o:def.ops)std::cout<<"OP "<<int(o.kind)<<' '<<o.cut<<' '<<o.at.x<<' '<<o.at.y<<' '<<o.at.z<<' '<<o.a<<' '<<o.b<<' '<<o.c<<'\n';}for(auto& b:p.bodies)std::cout<<"BODY "<<b.definition<<' '<<b.at.x<<' '<<b.at.y<<' '<<b.at.z<<' '<<b.orientation<<' '<<b.parent<<' '<<b.slide<<'\n';}

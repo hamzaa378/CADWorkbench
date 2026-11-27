@@ -61,5 +61,66 @@ int main(){try{
                   "contact interval witness");
         }
     }
+    // Sprint 19: conservative clearance envelope for multiple timed poses.
+    MotionEnvelopeReview envelope;
+    const std::vector<MotionPose> crossing={
+        {0,{{"B",b0},{"A",a0}}},
+        {2,{{"A",a1},{"B",b1}}}};
+    check(reviewAssemblyMotionEnvelope(crossing,0,{{"B",0},{"A",0}},&envelope,&error),
+          "Valid reordered crossing poses rejected");
+    check(envelope.pairs.size()==1&&envelope.segmentCount==1&&
+          envelope.nominalContactPairs==1,"Transient nominal collision lost");
+    check(envelope.pairs[0].disposition==MotionDisposition::NominalAabbContact,
+          "Wrong nominal collision classification");
+    check(std::abs(envelope.pairs[0].firstNominalContactSeconds-.9)<1e-10,
+          "Contact entry time not derived from swept slab interval");
+    check(std::abs(envelope.pairs[0].firstPossibleContactSeconds-.9)<1e-10,
+          "Conservative zero-uncertainty contact entry differs");
+    const std::vector<MotionPose> staticGap={
+       {0,{{"A",box(0,0,0)},{"B",box(1.4,0,0)}}},
+       {2,{{"B",box(1.4,0,0)},{"A",box(0,0,0)}}}};
+    check(reviewAssemblyMotionEnvelope(staticGap,0,{{"A",.25},{"B",.25}},&envelope,&error),
+          "Uncertain stationary gap was rejected");
+    check(envelope.pairs[0].disposition==MotionDisposition::PossibleAabbContact&&
+          envelope.possibleContactPairs==1&&envelope.nominalContactPairs==0,
+          "Possible contact misclassified as definite overlap");
+    check(std::abs(envelope.pairs[0].closestNominalGapMm-.4)<1e-8&&
+          envelope.pairs[0].closestConservativeGapMm==0,
+          "Nominal and uncertainty-inflated distances not distinguished");
+    check(reviewAssemblyMotionEnvelope(staticGap,.25,{{"A",.05},{"B",.05}},&envelope,&error),
+          "Safe clearance screening rejected");
+    check(envelope.pairs[0].disposition==MotionDisposition::Clear,
+          "Clearly separated bodies marked risky");
+    check(reviewAssemblyMotionEnvelope(staticGap,.35,{{"A",.05},{"B",.05}},&envelope,&error),
+          "Risk screening rejected");
+    check(envelope.pairs[0].disposition==MotionDisposition::BelowSpecifiedClearance&&
+          envelope.clearanceRiskPairs==1&&envelope.possibleContactPairs==0,
+          "Below-threshold clearance not distinguished from possible overlap");
+    const auto oldEnvelope=envelope;
+    auto invalid=staticGap;
+    invalid[1].timeSeconds=0;
+    check(!reviewAssemblyMotionEnvelope(invalid,0,{{"A",0},{"B",0}},&envelope,&error),
+          "Duplicate motion time accepted");
+    check(envelope.pairs[0].disposition==oldEnvelope.pairs[0].disposition&&
+          envelope.segmentCount==oldEnvelope.segmentCount,
+          "Rejected motion observation overwrote old review");
+    invalid=staticGap;
+    invalid[1].bodies[0].bodyId="unknown";
+    check(!reviewAssemblyMotionEnvelope(invalid,0,{{"A",0},{"B",0}},&envelope,&error),
+          "Changed body identity accepted");
+    invalid=staticGap;
+    invalid[1].bodies[0].bounds=box(1.4,0,0,3);
+    check(!reviewAssemblyMotionEnvelope(invalid,0,{{"A",0},{"B",0}},&envelope,&error),
+          "Changed AABB extents accepted");
+    check(!reviewAssemblyMotionEnvelope(staticGap,0,{{"A",0},{"A",0}},&envelope,&error),
+          "Duplicate uncertainty body accepted");
+    check(!reviewAssemblyMotionEnvelope(staticGap,0,{{"A",0},{"B",NAN}},&envelope,&error),
+          "Nonfinite uncertainty accepted");
+    check(!reviewAssemblyMotionEnvelope(staticGap,0,{{"A",0}},&envelope,&error),
+          "Missing uncertainty accepted");
+    check(!reviewAssemblyMotionEnvelope(staticGap,-1,{{"A",0},{"B",0}},&envelope,&error),
+          "Negative clearance accepted");
+    check(!reviewAssemblyMotionEnvelope(staticGap,0,{{"A",0},{"B",0}},nullptr,&error),
+          "Null review output accepted");
     std::cout<<n<<" continuous-motion broad-phase checks passed\n";
 }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
