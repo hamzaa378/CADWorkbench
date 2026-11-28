@@ -37,9 +37,9 @@ class Recovery32Contracts(unittest.TestCase):
                     any(getattr(t,'id',None)=='UI_SHA256' for t in x.targets)]
         expected=ast.literal_eval(assignment[0])
         files=sorted((ROOT/'src/ui').iterdir())
-        self.assertEqual(len(files),13)
+        self.assertEqual({p.name for p in files},set(expected)|{"EngineeringFoundations49.cpp"})
         for file in files:
-            if file.name in {'MainWindow.cpp','MainWindow.h'}:continue
+            if file.name in {'MainWindow.cpp','MainWindow.h','EngineeringFoundations49.cpp'}:continue
             with self.subTest(name=file.name):
                 self.assertEqual(hashlib.sha256(file.read_bytes()).hexdigest(),expected[file.name])
     def test_cleanup_not_auto_executed(self):

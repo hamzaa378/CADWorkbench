@@ -11,7 +11,7 @@ class Industrial41(unittest.TestCase):
         f=read('src/core/IndustrialLinearStage36.cpp').split('bool SceneDocument::createFrameMembers41(',1)[1].split('bool SceneDocument::frameStockDemand41(',1)[0]
         for token in ('SceneDocument staged','frameLocal41','BRepBuilderAPI_Transform','validShape','solids!=1','volume36','audit36','if(commit){checkpoint();parts_=std::move(staged.parts_);}','frameMemberRecipe41'):self.assertIn(token,f)
     def test_measured_stock(self):
-        f=read('src/core/IndustrialLinearStage36.cpp').split('bool SceneDocument::frameStockDemand41(',1)[1]
+        f=read('src/core/IndustrialLinearStage36.cpp').split('bool SceneDocument::frameStockDemand41(',1)[1].split('\n}\n',1)[0]
         for token in ('receiptDigest36','signature36','materialDensityKgPerM3','frameTransform41','Inverted()','BRepBndLib::AddOptimal','z1-z0','volume36'):self.assertIn(token,f)
         self.assertNotIn('checkpoint()',f)
     def test_persistence(self):

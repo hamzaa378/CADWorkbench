@@ -1,0 +1,45 @@
+{
+  "scope": "Independent Python OCP geometry reference, not native implementation execution",
+  "cases": [
+    {
+      "case": "matching original after translation",
+      "volume_a_mm3": 999.9999999999998,
+      "volume_b_mm3": 999.9999999999998,
+      "common_volume_mm3": 999.9999999999998,
+      "expected_common_mm3": 1000,
+      "status": "PASS"
+    },
+    {
+      "case": "matching original after yaw",
+      "volume_a_mm3": 999.9999999999998,
+      "volume_b_mm3": 999.9999999999998,
+      "common_volume_mm3": 999.9999999999998,
+      "expected_common_mm3": 1000,
+      "status": "PASS"
+    },
+    {
+      "case": "local geometry divergence",
+      "volume_a_mm3": 999.9999999999998,
+      "volume_b_mm3": 1249.9999999999998,
+      "common_volume_mm3": 999.9999999999998,
+      "expected_common_mm3": 1000,
+      "status": "PASS"
+    },
+    {
+      "case": "approved revision pair",
+      "volume_a_mm3": 1249.9999999999998,
+      "volume_b_mm3": 1249.9999999999998,
+      "common_volume_mm3": 0.0,
+      "expected_common_mm3": 0,
+      "status": "PASS"
+    },
+    {
+      "case": "interfering revision pair",
+      "volume_a_mm3": 2499.9999999999995,
+      "volume_b_mm3": 2499.9999999999995,
+      "common_volume_mm3": 499.9999999999999,
+      "expected_common_mm3": 500,
+      "status": "PASS"
+    }
+  ]
+}

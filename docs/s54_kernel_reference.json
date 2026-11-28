@@ -1,0 +1,72 @@
+{
+  "scope": "Independent Python OCP reference, not compiled CADWorkbench",
+  "cases": [
+    {
+      "name": "rectangular profile revolve 90 degrees",
+      "volume_mm3": 1256.6370614359173,
+      "expected_mm3": 1256.6370614359173,
+      "solid_count": 1
+    },
+    {
+      "name": "rectangular profile revolve 180 degrees",
+      "volume_mm3": 2513.2741228718346,
+      "expected_mm3": 2513.2741228718346,
+      "solid_count": 1
+    },
+    {
+      "name": "rectangular profile revolve 360 degrees",
+      "volume_mm3": 5026.548245743669,
+      "expected_mm3": 5026.548245743669,
+      "solid_count": 1
+    },
+    {
+      "name": "concave profile revolution",
+      "volume_mm3": 1608.495438637974,
+      "expected_mm3": 1608.495438637974,
+      "solid_count": 1
+    },
+    {
+      "name": "straight rectangular face sweep",
+      "volume_mm3": 480.0,
+      "expected_mm3": 480,
+      "solid_count": 1
+    },
+    {
+      "name": "curved rectangular face sweep",
+      "volume_mm3": 753.9822368615503,
+      "expected_mm3": 753.9822368615503,
+      "solid_count": 1
+    },
+    {
+      "name": "tangent arc-line chain sweep",
+      "volume_mm3": 1113.9822368615505,
+      "expected_mm3": 1113.9822368615503,
+      "solid_count": 1
+    },
+    {
+      "name": "annular face straight sweep",
+      "volume_mm3": 753.9822368615504,
+      "expected_mm3": 753.9822368615503,
+      "solid_count": 1
+    },
+    {
+      "name": "join copy",
+      "volume_mm3": 2499.999999999999,
+      "expected_mm3": 2500,
+      "solid_count": 1
+    },
+    {
+      "name": "cut copy",
+      "volume_mm3": 999.9999999999998,
+      "expected_mm3": 1000,
+      "solid_count": 1
+    },
+    {
+      "name": "intersection copy",
+      "volume_mm3": 999.9999999999998,
+      "expected_mm3": 1000,
+      "solid_count": 1
+    }
+  ],
+  "all_valid_positive_single_solids": true
+}

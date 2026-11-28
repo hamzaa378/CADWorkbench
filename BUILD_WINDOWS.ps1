@@ -1,10 +1,12 @@
 [CmdletBinding()]
 param(
     [string]$VcpkgRoot = $env:VCPKG_ROOT,
+    [string]$Python = "python.exe",
     [string]$ExistingDependencyPrefix = '',
     [string]$BuildRoot = (Join-Path $PSScriptRoot 'build'),
     [string]$Generator = 'Visual Studio 18 2026',
-    [ValidateRange(1,16)][int]$Jobs = 1
+    [ValidateRange(1,16)][int]$Jobs = 1,
+    [switch]$ResumeFailedBuild
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -25,16 +27,31 @@ if ($ExistingDependencyPrefix) {
 foreach ($p in $protected) {
     if ($build -eq $p -or $build.StartsWith($p+'\',[StringComparison]::OrdinalIgnoreCase) -or $p.StartsWith($build+'\',[StringComparison]::OrdinalIgnoreCase)) { throw "Build directory overlaps protected directory: $p" }
 }
-if (Test-Path -LiteralPath $build) { throw "Refusing to overwrite existing build: $build. Choose a new -BuildRoot." }
-foreach ($cmd in @('cmake.exe','ctest.exe','python.exe')) { if (!(Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Missing $cmd on PATH." } }
+if ($ResumeFailedBuild) {
+    if ($build -ne (Join-Path $env:USERPROFILE 'Downloads\CADWorkbench_S51_NativeBuild') -or $source -ne (Join-Path $env:USERPROFILE 'Downloads\CADWorkbench_S51_Source')) { throw 'HF2 resume is restricted to the original S51 source/build paths.' }
+    $oldGatePath = Join-Path $build 'verification\gate.json'
+    $cachePath = Join-Path $build 'CMakeCache.txt'
+    if (!(Test-Path -LiteralPath $oldGatePath -PathType Leaf) -or !(Test-Path -LiteralPath $cachePath -PathType Leaf)) { throw 'Original failed build evidence or cache missing.' }
+    $oldGate = Get-Content -LiteralPath $oldGatePath -Raw | ConvertFrom-Json
+    if ($oldGate.schema -ne 'cadworkbench-github-native-build-v1' -or $oldGate.sourceManifestSha256 -ne '547b8de1049d727a0f5b274d4d745db889e1fe764316b97dbab773657b45a6dd' -or $oldGate.nativeConfigure -ne 'PASS' -or $oldGate.nativeBuild -ne 'NOT_RUN' -or $oldGate.nativeCTest -ne 'NOT_RUN' -or $oldGate.error -notmatch '02_BUILD failed') { throw 'Refusing resume: gate does not identify the failed S51 HF1 compilation.' }
+    $cache = Get-Content -LiteralPath $cachePath
+    foreach ($expectedLine in @("CMAKE_HOME_DIRECTORY:INTERNAL=$($source.Replace('\','/'))", "CMAKE_GENERATOR:INTERNAL=$Generator", 'CMAKE_GENERATOR_PLATFORM:INTERNAL=x64')) {
+        if ($cache -notcontains $expectedLine) { throw "Original CMake cache mismatch: $expectedLine" }
+    }
+    if (!$ExistingDependencyPrefix -or $oldGate.runtimeBin -ne (Join-Path $dep 'bin')) { throw 'Original dependency prefix mismatch.' }
+    $backup = Join-Path (Split-Path $build -Parent) ('S51_PreHF2_Verification_'+(Get-Date -Format 'yyyyMMdd_HHmmss')+'_'+[guid]::NewGuid().ToString('N').Substring(0,6))
+    Copy-Item -LiteralPath (Join-Path $build 'verification') -Destination $backup -Recurse
+    Write-Host "Preserved original failed-build logs: $backup"
+} elseif (Test-Path -LiteralPath $build) { throw "Refusing to overwrite existing build: $build. Choose a new -BuildRoot." }
+foreach ($cmd in @('cmake.exe','ctest.exe',$Python)) { if (!(Get-Command $cmd -ErrorAction SilentlyContinue)) { throw "Missing $cmd on PATH." } }
 $manifest = Join-Path $source 'SHA256SUMS.txt'
 $hash = (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant()
-& python.exe -B (Join-Path $source 'VERIFY_SOURCE.py')
+& $Python -B (Join-Path $source 'VERIFY_SOURCE.py')
 if ($LASTEXITCODE -ne 0) { throw 'Flat-layout source verification failed.' }
 $env:PYTHONUTF8 = '1'; $env:PYTHONDONTWRITEBYTECODE = '1'
-& python.exe -B (Join-Path $source 'tools\preflight_major_build.py') --root $source
+& $Python -B (Join-Path $source 'tools\preflight_major_build.py') --root $source
 if ($LASTEXITCODE -ne 0) { throw 'Source preflight failed.' }
-& python.exe -B (Join-Path $source 'tools\verify_130_tests.py')
+& $Python -B (Join-Path $source 'tools\verify_130_tests.py')
 if ($LASTEXITCODE -ne 0) { throw 'CTest inventory preflight failed.' }
 $configure = @('-S',$source,'-B',$build,'-G',$Generator,'-A','x64',"-DCMAKE_TOOLCHAIN_FILE=$toolchain",'-DVCPKG_TARGET_TRIPLET=x64-windows','-DBUILD_TESTING=ON')
 if ($ExistingDependencyPrefix) {
@@ -79,6 +96,10 @@ try {
     $state.ctestCount=130; Save-State
     Run-Step '04_CTEST' 'ctest.exe' @('--test-dir',$build,'-C','Release','--output-on-failure','--no-tests=error','--parallel',[string]$Jobs,'--output-junit',(Join-Path $evidence 'ctest.xml'))
     if ((Get-Content -LiteralPath (Join-Path $evidence '04_CTEST.log') -Raw) -notmatch '100% tests passed(?:,\s*0 tests failed)? out of 130\b') { throw 'CTest summary did not establish 130 passes.' }
+    & $Python -B (Join-Path $source 'tools\s51_delta_ui\verify_ctest.py') (Join-Path $evidence 'ctest.xml')
+    if ($LASTEXITCODE -ne 0) { throw 'JUnit report did not establish 130 completed passing CTests.' }
+    & $Python -B (Join-Path $source 'VERIFY_SOURCE.py')
+    if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $manifest -Algorithm SHA256).Hash.ToLowerInvariant() -ne $hash -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $state.executableSha256) { throw 'Source or executable changed during native testing.' }
     $state.nativeCTest='PASS'; Save-State
     Write-Host 'PASS: fresh native build and 130 CTests. GUI acceptance remains separate.' -ForegroundColor Green
     Write-Host "Executable: $exe"

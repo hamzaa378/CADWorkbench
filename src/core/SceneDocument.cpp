@@ -1,4 +1,8 @@
 #include "SceneDocument.h"
+#include <BRepTools_WireExplorer.hxx>
+#include "PlanarEngineering60.h"
+#include "ProfileFeature61.h"
+#include "ExternalComponent62.h"
 #include "LinkedFlatDevelopmentAudit.h"
 #include "FoldedContourTopology.h" // direct owner: cad::detail::ContourPoint
 #include "RefoldGeometryAudit.h"   // direct owner: cad::refold::Bend/Audit/inspect
@@ -42,6 +46,10 @@
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepOffsetAPI_MakeThickSolid.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
+#include <BRepOffsetAPI_MakePipe.hxx>
+#include <BRepAdaptor_Curve.hxx>
+#include <gp_Ax3.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
 #include <BRepOffsetAPI_DraftAngle.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -225,6 +233,15 @@ std::vector<linkedgraph::Node> linkedBodyGraphNodes(const QVector<Part>& parts){
                 for(int i=2;i<sources.size();++i)node.additionalSources.push_back(sources[i].toStdString());
             }else node.derived=false;
         }
+        if(!part.profileFeature61.isEmpty()){
+            node.derived=true;node.unary=true;node.primary.clear();node.tool.clear();node.additionalSources.clear();
+            ProfileSolidRequest54 request;QString outputToken;
+            if(profile61::decode(part.profileFeature61,part.id,&outputToken,&request)){
+                profiledeps61::Bindings bindings;const auto sources=profile61::sources(request);
+                for(auto it=sources.cbegin();it!=sources.cend();++it)bindings.emplace(it.key().toStdString(),it.value().toStdString());
+                node=profiledeps61::node(part.id.toStdString(),bindings);
+            }
+        }
         nodes.push_back(std::move(node));
     }
     return nodes;
@@ -245,6 +262,85 @@ bool planLinkedBodyOrder(const QVector<Part>& parts,QVector<int>* ordered,QStrin
         *ordered=std::move(next);
     }
     return true;
+}
+
+// All current tracked definitions must agree with the exact geometry revisions.
+// A changed reference is never repaired by blindly retaining its traversal index.
+bool trackedProfileState61(const QVector<Part>& parts,const Part& owner,QString* error){
+    ProfileSolidRequest54 request;QString outputToken;
+    if(!profile61::decode(owner.profileFeature61,owner.id,&outputToken,&request,error))return false;
+    if(!profile61::eligible(owner)||owner.geometryToken!=outputToken){if(error)*error="Tracked profile result was modified outside its definition. Detach or restore the result first: "+owner.name;return false;}
+    const auto refs=profile61::sources(request);
+    for(auto it=refs.cbegin();it!=refs.cend();++it){
+        const auto source=std::find_if(parts.cbegin(),parts.cend(),[&](const Part& p){return p.id==it.key();});
+        if(source==parts.cend()||source->geometryToken!=it.value()){if(error)*error="Tracked profile requires an explicitly reviewed source rebind: "+owner.name+" / "+it.key();return false;}
+    }
+    if(error)error->clear();return true;
+}
+bool trackedProfileGeometry61(const SceneDocument& scene,const Part& owner,QString* error){
+    ProfileSolidRequest54 request;QString token;TopoDS_Shape expected;
+    if(!trackedProfileState61(scene.parts(),owner,error)||!BRepCheck_Analyzer(owner.shape).IsValid()||!profile61::decode(owner.profileFeature61,owner.id,&token,&request,error)||!scene.buildProfileSolid54(request,&expected,error))return false;
+    // Volume alone cannot distinguish translated or differently shaped solids.
+    BRepAlgoAPI_Common overlap(expected,owner.shape);overlap.Build();
+    if(!overlap.IsDone()||overlap.HasErrors()||overlap.Shape().IsNull()){if(error)*error="Cannot verify saved tracked profile geometry: "+owner.name;return false;}
+    GProp_GProps a,b,c;BRepGProp::VolumeProperties(expected,a);BRepGProp::VolumeProperties(owner.shape,b);BRepGProp::VolumeProperties(overlap.Shape(),c);
+    const double tol=std::max(1e-6,std::max(a.Mass(),b.Mass())*1e-7);
+    if(!std::isfinite(a.Mass())||!std::isfinite(b.Mass())||!std::isfinite(c.Mass())||a.Mass()<=0||b.Mass()<=0||std::abs(a.Mass()-c.Mass())>tol||std::abs(b.Mass()-c.Mass())>tol){if(error)*error="Saved tracked profile geometry differs from its reviewed definition: "+owner.name;return false;}
+    return true;
+}
+
+// Recover only a geometrically unchanged, uniquely matching planar face.
+// This is not a general topological naming algorithm. Changed boundaries,
+// path edges and explicit inner-loop correspondence require manual review.
+bool recoverUnchangedFace61(const TopoDS_Shape& oldShape,const TopoDS_Shape& newShape,int oldIndex,int* newIndex,QString* error){
+    auto fail=[&](const QString& text){if(error)*error=text;return false;};
+    if(!newIndex||oldIndex<1)return fail("Invalid tracked profile face reference.");
+    TopoDS_Face previous;int number=0;
+    for(TopExp_Explorer it(oldShape,TopAbs_FACE);it.More();it.Next())if(++number==oldIndex){previous=TopoDS::Face(it.Current());break;}
+    if(previous.IsNull()||BRepAdaptor_Surface(previous,true).GetType()!=GeomAbs_Plane)return fail("Original planar face is unavailable.");
+    const auto plane=BRepAdaptor_Surface(previous,true).Plane();GProp_GProps original;BRepGProp::SurfaceProperties(previous,original);
+    if(!std::isfinite(original.Mass())||original.Mass()<=1e-10)return fail("Invalid original face area.");
+    const double tolerance=std::max(1e-7,original.Mass()*1e-8);int match=0;number=0;
+    for(TopExp_Explorer it(newShape,TopAbs_FACE);it.More();it.Next()){
+        if(++number>256)return fail("Automatic planar-face recovery exceeds 256 candidates; rebind manually.");
+        const auto candidate=TopoDS::Face(it.Current());
+        if(candidate.Orientation()!=previous.Orientation()||BRepAdaptor_Surface(candidate,true).GetType()!=GeomAbs_Plane)continue;
+        const auto other=BRepAdaptor_Surface(candidate,true).Plane();
+        if(plane.Distance(other.Location())>1e-7||plane.Axis().Direction().Dot(other.Axis().Direction())<1.-1e-10)continue;
+        GProp_GProps props;BRepGProp::SurfaceProperties(candidate,props);
+        if(!std::isfinite(props.Mass())||std::abs(props.Mass()-original.Mass())>tolerance||props.CentreOfMass().Distance(original.CentreOfMass())>1e-7)continue;
+        BRepAlgoAPI_Common common(previous,candidate);common.Build();
+        if(!common.IsDone()||common.HasErrors()||common.Shape().IsNull())return fail("Cannot prove planar-face overlap; rebind manually.");
+        GProp_GProps shared;BRepGProp::SurfaceProperties(common.Shape(),shared);
+        if(!std::isfinite(shared.Mass())||std::abs(shared.Mass()-original.Mass())>tolerance||std::abs(shared.Mass()-props.Mass())>tolerance)continue;
+        if(match)return fail("Multiple equivalent face candidates; explicit rebind required.");
+        match=number;
+    }
+    if(!match)return fail("Selected planar face changed or disappeared; explicit rebind required.");
+    *newIndex=match;return true;
+}
+bool rebindProfileInputs61(const QVector<Part>& before,const QVector<Part>& after,ProfileSolidRequest54* request,QString* error){
+    auto fail=[&](const QString& text){if(error)*error=text;return false;};
+    auto findPart=[](const QVector<Part>& parts,const QString& id)->const Part*{
+        const auto it=std::find_if(parts.cbegin(),parts.cend(),[&](const Part& p){return p.id==id;});return it==parts.cend()?nullptr:&*it;
+    };
+    try{
+        for(auto& ref:request->sections){
+            const auto* current=findPart(after,ref.partId);if(!current)return fail("Tracked profile section is missing.");
+            if(current->geometryToken==ref.geometryToken)continue;
+            if(!request->innerLoopOrder.isEmpty())return fail("Explicit loft bore correspondence requires manual rebind after a section revision.");
+            const auto* prior=findPart(before,ref.partId);if(!prior||prior->geometryToken!=ref.geometryToken)return fail("Original section revision is unavailable; rebind manually.");
+            int index=0;if(!recoverUnchangedFace61(prior->shape,current->shape,ref.faceIndex,&index,error))return false;
+            ref.faceIndex=index;ref.geometryToken=current->geometryToken;
+        }
+        for(const auto& ref:request->path){const auto* current=findPart(after,ref.partId);if(!current||current->geometryToken!=ref.geometryToken)return fail("Sweep path changed; explicit rebind required.");}
+        if(request->resultMode!=ProfileResult54::NewBody){
+            const auto* target=findPart(after,request->targetId);if(!target||target->isSurfaceBody)return fail("Tracked Boolean target missing or not solid.");
+            if(target->geometryToken!=request->targetToken){const auto* prior=findPart(before,request->targetId);if(!prior||prior->geometryToken!=request->targetToken)return fail("Original Boolean target revision is unavailable.");request->targetToken=target->geometryToken;}
+        }
+        return true;
+    }catch(const Standard_Failure& e){return fail(QStringLiteral("Profile reference recovery: %1").arg(e.what()));}
+     catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
 }
 
 bool linkedBooleanResult(const TopoDS_Shape& primary,const TopoDS_Shape& tool,
@@ -1110,6 +1206,339 @@ bool SceneDocument::addSurfaceBody(const QString& name,const TopoDS_Shape& shape
     if(!validSurfaceBodyShape(shape,error))return false;
     Part part;part.id=generatedId();part.name=cleanName;part.shape=shape;part.isSurfaceBody=true;
     checkpoint();parts_.append(std::move(part));return true;
+}
+
+
+bool SceneDocument::buildFaceSolid53(const QVector<FaceReference>& sections,bool loft,double dx,double dy,double dz,
+                                      TopoDS_Shape* output,QString* error,const QVector<QVector<int>>& innerLoopOrder) const {
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!output||(!loft&&sections.size()!=1)||(loft&&(sections.size()<2||sections.size()>8)))
+        return fail("Select one planar face for extrusion or 2–8 ordered planar section faces for loft.");
+    if(!loft&&(!std::isfinite(dx)||!std::isfinite(dy)||!std::isfinite(dz)||
+       std::abs(dx)>1e6||std::abs(dy)>1e6||std::abs(dz)>1e6))
+        return fail("Extrusion vector must be finite and within ±1,000,000 mm.");
+    try {
+        std::vector<TopoDS_Face> faces;
+        for(const auto& ref:sections){
+            const auto* body=find(ref.partId);
+            if(!body||ref.geometryToken.isEmpty()||body->geometryToken!=ref.geometryToken||ref.faceIndex<1)
+                return fail("Source face reference is stale or missing.");
+            TopoDS_Face face;int index=0;
+            for(TopExp_Explorer ex(body->shape,TopAbs_FACE);ex.More();ex.Next())
+                if(++index==ref.faceIndex){face=TopoDS::Face(ex.Current());break;}
+            if(face.IsNull()||BRepAdaptor_Surface(face,true).GetType()!=GeomAbs_Plane)
+                return fail("Every source section must be a valid planar face.");
+            for(const auto& previous:faces)if(previous.IsSame(face))return fail("Duplicate section face.");
+            faces.push_back(face);
+        }
+        TopoDS_Shape candidate;
+        if(!loft){
+            const gp_Vec vector(dx,dy,dz);
+            const gp_Vec normal(BRepAdaptor_Surface(faces.front(),true).Plane().Axis().Direction());
+            if(vector.Magnitude()<1e-5||std::abs(vector.Dot(normal))<1e-5)
+                return fail("Extrusion needs a non-zero component normal to the profile plane.");
+            BRepPrimAPI_MakePrism prism(faces.front(),vector,true);
+            if(!prism.IsDone())return fail("Kernel extrusion failed.");
+            candidate=prism.Shape();
+        }else{
+            // Explicit per-section wire permutations are required for more than one bore.
+            // No inference from kernel traversal order or nearest centre.
+            std::vector<TopoDS_Wire> outerWires;
+            std::vector<std::vector<TopoDS_Wire>> innerGroups;
+            if(!innerLoopOrder.isEmpty()&&innerLoopOrder.size()!=sections.size())return fail("Provide one inner-loop order per loft section.");
+            for(const auto& face:faces){
+                if(!BRepCheck_Analyzer(face).IsValid())return fail("Invalid section face.");
+                const auto outline=BRepTools::OuterWire(face);
+                if(outline.IsNull())return fail("Missing section boundary.");
+                std::vector<TopoDS_Wire> inner;
+                for(TopExp_Explorer ex(face,TopAbs_WIRE);ex.More();ex.Next()){
+                    const auto wire=TopoDS::Wire(ex.Current());if(!wire.IsSame(outline))inner.push_back(wire);
+                }
+                const auto innerCount=inner.size();
+                if(innerCount>8)return fail("At most eight inner loops per section.");
+                if(innerCount>1&&innerLoopOrder.isEmpty())return fail("Multiple inner loops require explicit section correspondence.");
+                if(outerWires.empty())innerGroups.resize(innerCount);
+                if(innerGroups.size()!=innerCount)return fail("Every section must have the same inner-loop count.");
+                const auto sectionIndex=static_cast<qsizetype>(outerWires.size());
+                QVector<int> order;
+                if(innerLoopOrder.isEmpty()){for(std::size_t i=0;i<innerCount;++i)order.append(static_cast<int>(i+1));}
+                else order=innerLoopOrder[sectionIndex];
+                if(static_cast<std::size_t>(order.size())!=innerCount)return fail("Inner-loop order size mismatch.");
+                QSet<int> seen;
+                for(qsizetype i=0;i<order.size();++i){const int index=order[i];if(index<1||static_cast<std::size_t>(index)>innerCount||seen.contains(index))return fail("Inner-loop order must be a complete permutation.");seen.insert(index);innerGroups[static_cast<std::size_t>(i)].push_back(inner[static_cast<std::size_t>(index-1)]);}
+                outerWires.push_back(outline);
+            }
+            auto loftWires=[&](const std::vector<TopoDS_Wire>& wires,TopoDS_Shape* result){
+                BRepOffsetAPI_ThruSections builder(true,false,1e-6);
+                builder.CheckCompatibility(true);
+                for(const auto& wire:wires){
+                    BRepBuilderAPI_Copy copy(wire,true,false);
+                    if(!copy.IsDone()||copy.Shape().IsNull())return fail("Could not detach the section wire.");
+                    builder.AddWire(TopoDS::Wire(copy.Shape()));
+                }
+                builder.Build();
+                if(!builder.IsDone()||builder.Shape().IsNull()||builder.Shape().ShapeType()!=TopAbs_SOLID)return fail("Kernel solid loft failed.");
+                auto solid=TopoDS::Solid(builder.Shape());
+                if(!BRepLib::OrientClosedSolid(solid)||!validShape(solid,error))return false;
+                *result=solid;return true;
+            };
+            if(!loftWires(outerWires,&candidate))return false;
+            for(const auto& innerWires:innerGroups){
+                TopoDS_Shape bore,result;
+                if(!loftWires(innerWires,&bore))return false;
+                GProp_GProps outerProps,boreProps,resultProps;
+                BRepGProp::VolumeProperties(candidate,outerProps);BRepGProp::VolumeProperties(bore,boreProps);
+                if(!linkedBooleanResult(candidate,bore,"Cut",&result,error))return false;
+                // OCCT may wrap one solid in a compound. Reject multiple solids.
+                while(!result.IsNull()&&result.ShapeType()==TopAbs_COMPOUND){
+                    TopoDS_Iterator it(result);if(!it.More())return fail("Empty hollow loft.");const auto child=it.Value();it.Next();if(it.More())return fail("Hollow loft is disconnected.");result=child;
+                }
+                if(result.IsNull()||result.ShapeType()!=TopAbs_SOLID)return fail("Hollow loft must be a single solid.");
+                BRepGProp::VolumeProperties(result,resultProps);
+                const double expected=outerProps.Mass()-boreProps.Mass();
+                if(expected<=1e-9||!std::isfinite(expected)||std::abs(resultProps.Mass()-expected)>std::max(1e-6,outerProps.Mass()*1e-7))
+                    return fail("Inner loft is not contained within the outer loft; review section geometry.");
+                candidate=result;
+            }
+        }
+        if(candidate.IsNull()||candidate.ShapeType()!=TopAbs_SOLID)return fail("Operation did not produce one closed solid.");
+        auto solid=TopoDS::Solid(candidate);
+        if(!BRepLib::OrientClosedSolid(solid))return fail("Could not orient the closed solid.");
+        if(!validShape(solid,error))return false;
+        *output=solid;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QStringLiteral("Kernel operation failed: %1").arg(e.what()));}
+     catch(const std::exception& e){return fail(QStringLiteral("Solid operation failed: %1").arg(e.what()));}
+}
+bool SceneDocument::commitFaceSolid53(const QVector<FaceReference>& sections,bool loft,double dx,double dy,double dz,
+                                       quint64 reviewedRevision,QString* error){
+    if(reviewedRevision!=documentRevisionSerial()){setError(error,"Document changed after preview; review again.");return false;}
+    if(parts_.size()>=kMaxObjects){setError(error,"Scene object limit reached.");return false;}
+    TopoDS_Shape shape;
+    if(!buildFaceSolid53(sections,loft,dx,dy,dz,&shape,error))return false;
+    Part part{generatedId(),uniqueName(loft?"Face Boundary Solid Loft":"Face Profile Extrusion"),shape};
+    checkpoint();parts_.append(std::move(part));return true;
+}
+
+// The shared profile operation is deliberately detached: it never consumes the
+// source face or replaces an existing feature history. Boolean results are copies.
+bool SceneDocument::buildProfileSolid54(const ProfileSolidRequest54& request,TopoDS_Shape* output,QString* error) const {
+    auto fail=[&](const QString& message){setError(error,message);return false;};
+    if(!output)return fail("Missing solid output.");
+    if(request.replaceTarget){
+        if(request.resultMode==ProfileResult54::NewBody)return fail("New Body cannot replace a target.");
+        if(!canReplaceProfileTarget55(request.targetId,error))return false;
+    }
+    try{
+        TopoDS_Shape candidate;
+        if(request.operation==ProfileOperation54::Extrude||request.operation==ProfileOperation54::Loft){
+            if(!buildFaceSolid53(request.sections,request.operation==ProfileOperation54::Loft,
+                                 request.x,request.y,request.z,&candidate,error,request.innerLoopOrder))return false;
+        }else{
+            if(request.sections.size()!=1)return fail("Select one planar profile face.");
+            const auto& ref=request.sections.first();const auto* source=find(ref.partId);
+            if(!source||ref.geometryToken.isEmpty()||source->geometryToken!=ref.geometryToken||ref.faceIndex<1)
+                return fail("Captured profile is missing or stale.");
+            TopoDS_Face face;int number=0;
+            for(TopExp_Explorer it(source->shape,TopAbs_FACE);it.More();it.Next())
+                if(++number==ref.faceIndex){face=TopoDS::Face(it.Current());break;}
+            if(face.IsNull()||!BRepCheck_Analyzer(face).IsValid()||BRepAdaptor_Surface(face,true).GetType()!=GeomAbs_Plane)
+                return fail("Profile must be a valid planar face.");
+            const auto plane=BRepAdaptor_Surface(face,true).Plane();
+            const gp_Vec normal(plane.Axis().Direction());
+            if(request.operation==ProfileOperation54::Revolve){
+                for(double value:{request.x,request.y,request.z,request.axisX,request.axisY,request.axisZ,request.degrees})
+                    if(!std::isfinite(value)||std::abs(value)>1e6)return fail("Revolution inputs must be finite and bounded.");
+                const gp_Pnt origin(request.x,request.y,request.z);
+                const gp_Vec direction(request.axisX,request.axisY,request.axisZ);
+                if(direction.Magnitude()<1e-8||std::abs(request.degrees)<1e-5||std::abs(request.degrees)>360)
+                    return fail("Provide a nonzero axis and an angle in (0, 360] degrees, signed for direction.");
+                gp_Dir axis(direction);if(request.degrees<0)axis.Reverse();
+                if(plane.Distance(origin)>1e-6||std::abs(normal.Dot(gp_Vec(axis)))>1e-8)
+                    return fail("The revolution axis must lie in the profile plane.");
+                // A conservative exact-geometry bounding range in an axis-aligned frame
+                // rejects profiles crossing the axis (self-overlapping revolutions).
+                gp_Trsf frame;frame.SetTransformation(gp_Ax3(origin,plane.Axis().Direction(),axis));
+                BRepBuilderAPI_Transform local(face,frame,true);
+                if(!local.IsDone())return fail("Cannot evaluate the profile relative to the axis.");
+                Bnd_Box bounds;BRepBndLib::AddOptimal(local.Shape(),bounds,false,false);
+                if(bounds.IsVoid()||bounds.IsOpen())return fail("Profile bounds are not finite.");
+                double xmin,ymin,zmin,xmax,ymax,zmax;bounds.Get(xmin,ymin,zmin,xmax,ymax,zmax);
+                if(ymin< -1e-6&&ymax>1e-6)return fail("The profile crosses the rotation axis. Split or move the profile first.");
+                BRepPrimAPI_MakeRevol builder(face,gp_Ax1(origin,axis),std::abs(request.degrees)*std::acos(-1.0)/180.0,true);
+                if(!builder.IsDone())return fail("Kernel revolution failed.");candidate=builder.Shape();
+            }else if(request.operation==ProfileOperation54::Sweep){
+                if(request.path.isEmpty()||request.path.size()>64)return fail("Select 1–64 ordered path edges.");
+                BRepBuilderAPI_MakeWire wire;
+                std::vector<TopoDS_Edge> used;std::vector<gp_Pnt> nodes;
+                gp_Vec previousTangent,firstTangent;
+                bool closed=false;
+                for(qsizetype pathIndex=0;pathIndex<request.path.size();++pathIndex){
+                    const auto& edgeRef=request.path[pathIndex];
+                    const auto* owner=find(edgeRef.partId);
+                    if(!owner||edgeRef.geometryToken.isEmpty()||owner->geometryToken!=edgeRef.geometryToken||edgeRef.edgeIndex<1)
+                        return fail("Path edge reference is stale or missing.");
+                    TopoDS_Edge edge;int index=0;
+                    for(TopExp_Explorer it(owner->shape,TopAbs_EDGE);it.More();it.Next())
+                        if(++index==edgeRef.edgeIndex){edge=TopoDS::Edge(it.Current());break;}
+                    if(edge.IsNull()||BRep_Tool::Degenerated(edge))return fail("Missing or degenerate path edge.");
+                    for(const auto& prior:used)if(prior.IsSame(edge))return fail("Duplicate path edge.");
+                    // Normalize orientation, then orient each edge to the preceding endpoint.
+                    edge.Orientation(TopAbs_FORWARD);
+                    auto endpoints=[&](gp_Pnt& first,gp_Pnt& last){TopoDS_Vertex a,b;TopExp::Vertices(edge,a,b,true);
+                        if(a.IsNull()||b.IsNull())return false;first=BRep_Tool::Pnt(a);last=BRep_Tool::Pnt(b);return true;};
+                    gp_Pnt start,end;
+                    if(!endpoints(start,end))return fail("Missing path endpoints.");
+                    if(start.Distance(end)<=1e-6&&(!request.allowClosedPath||request.path.size()!=1))return fail("A closed single edge needs explicit closed-path approval and cannot be mixed with other edges.");
+                    if(nodes.empty()){
+                        if(request.reverseFirstEdge)edge.Reverse();
+                    }else if(nodes.back().Distance(start)>1e-6){
+                        if(nodes.back().Distance(end)>1e-6)return fail("Path edges must form one connected ordered chain.");
+                        edge.Reverse();
+                    }
+                    if(!endpoints(start,end))return fail("Cannot orient path edge.");
+                    if(nodes.empty())nodes.push_back(start);
+                    for(std::size_t j=0;j<nodes.size();++j)if(nodes[j].Distance(end)<=1e-6){
+                        if(j==0&&request.allowClosedPath&&pathIndex==request.path.size()-1){closed=true;break;}
+                        return fail("Branching or revisited path vertices are not supported; approve closure only at the final edge.");
+                    }
+                    BRepAdaptor_Curve curve(edge);gp_Pnt p;gp_Vec startTangent,endTangent;
+                    const bool reversed=edge.Orientation()==TopAbs_REVERSED;
+                    curve.D1(reversed?curve.LastParameter():curve.FirstParameter(),p,startTangent);
+                    curve.D1(reversed?curve.FirstParameter():curve.LastParameter(),p,endTangent);
+                    if(reversed){startTangent.Reverse();endTangent.Reverse();}
+                    if(startTangent.Magnitude()<1e-9||endTangent.Magnitude()<1e-9)return fail("Path has an undefined endpoint tangent.");
+                    startTangent.Normalize();endTangent.Normalize();
+                    if(used.empty()){
+                        if(plane.Distance(start)>1e-6||std::abs(normal.Dot(startTangent))<0.999999)
+                            return fail("Path start must lie in the profile plane and its tangent must be normal to that plane.");
+                        firstTangent=startTangent;
+                    }else if(previousTangent.Dot(startTangent)<0.999999)return fail("Path has a sharp corner; use tangent-continuous edges.");
+                    if(closed&&endTangent.Dot(firstTangent)<0.999999)return fail("Closed path seam is not tangent-continuous.");
+                    previousTangent=endTangent;
+                    // MakeWire may adjust edge tolerances; operate on detached copies.
+                    BRepBuilderAPI_Copy detached(edge,true,false);
+                    if(!detached.IsDone())return fail("Cannot detach path edge.");
+                    wire.Add(TopoDS::Edge(detached.Shape()));if(!wire.IsDone())return fail("Kernel could not assemble the path wire.");
+                    used.push_back(edge);nodes.push_back(end);
+                }
+                BRepBuilderAPI_Copy profileCopy(face,true,false);
+                if(!profileCopy.IsDone())return fail("Cannot detach sweep profile.");
+                BRepOffsetAPI_MakePipe builder(wire.Wire(),profileCopy.Shape());
+                if(!builder.IsDone())return fail("Kernel sweep failed.");candidate=builder.Shape();
+            }else return fail("Unknown profile operation.");
+        }
+        auto singleSolid=[&](TopoDS_Shape& shape){
+            while(!shape.IsNull()&&shape.ShapeType()==TopAbs_COMPOUND){
+                TopoDS_Iterator it(shape);if(!it.More())return false;const auto child=it.Value();it.Next();if(it.More())return false;shape=child;
+            }
+            if(shape.IsNull()||shape.ShapeType()!=TopAbs_SOLID)return false;
+            auto solid=TopoDS::Solid(shape);if(!BRepLib::OrientClosedSolid(solid))return false;shape=solid;return validShape(shape,error);
+        };
+        if(!singleSolid(candidate))return fail("Profile operation must produce exactly one valid closed solid.");
+        if(request.resultMode!=ProfileResult54::NewBody){
+            const auto* target=find(request.targetId);
+            if(!target||target->isSurfaceBody||request.targetToken.isEmpty()||target->geometryToken!=request.targetToken)
+                return fail("Boolean target is missing, stale or not a solid.");
+            BRepBuilderAPI_Copy targetCopy(target->shape,true,false);
+            if(!targetCopy.IsDone())return fail("Cannot detach Boolean target.");
+            auto primary=targetCopy.Shape();if(!singleSolid(primary))return fail("Boolean target must be one valid solid.");
+            QString op;
+            switch(request.resultMode){case ProfileResult54::Join:op="Fuse";break;case ProfileResult54::Cut:op="Cut";break;case ProfileResult54::Intersect:op="Common";break;default:return fail("Unknown result mode.");}
+            TopoDS_Shape result;if(!linkedBooleanResult(primary,candidate,op,&result,error))return false;
+            if(!singleSolid(result))return fail("Boolean result is empty, invalid or disconnected.");
+            if(request.resultMode==ProfileResult54::Join&&!linkedSketchFuseEffective(primary,result,error))return false;
+            if(request.resultMode==ProfileResult54::Cut&&!linkedSketchCutEffective(primary,result,error))return false;
+            if(request.replaceTarget&&request.resultMode==ProfileResult54::Intersect&&!linkedSketchCutEffective(primary,result,error))return false;
+            candidate=result;
+        }
+        if(request.replaceTarget){
+            QVector<Part> staged=parts_;
+            for(auto& part:staged)if(part.id==request.targetId){part.shape=candidate;part.geometryToken=generatedId();break;}
+            // Preview must also prove every existing linked descendant can rebuild.
+            if(!propagateLinkedBodies(&staged,error))return false;
+        }
+        *output=candidate;if(error)error->clear();return true;
+    }catch(const Standard_Failure& failure){return fail(QStringLiteral("Profile kernel error: %1").arg(failure.what()));}
+     catch(const std::exception& failure){return fail(QString::fromUtf8(failure.what()));}
+}
+// Direct modification is intentionally limited to ordinary independent solids.
+// Do not silently destroy history, occurrence definitions or machine receipts.
+bool SceneDocument::canReplaceProfileTarget55(const QString& targetId,QString* error) const {
+    const auto* p=find(targetId);
+    if(!p||!p->profileFeature61.isEmpty()||p->isSurfaceBody||p->shape.IsNull()||p->hasParametricDefinition||p->hasConstrainedPolygonDefinition||
+       p->hasShapeFeatureTree||p->hasInterleavedHistory||p->hasLinkedBoolean||p->hasLinkedSketchExtrusion||
+       p->hasInPlaceSketchFeature||p->hasFoldedSheetMetalDefinition||!p->linkedFoldedFlatSourceId.isEmpty()||
+       !p->componentDefinitionId.isEmpty()||!p->occurrenceId.isEmpty()||!p->assemblyPath.isEmpty()||
+       !p->assemblyJointType.isEmpty()||!p->industrialStageRecipe36.isEmpty()||!p->cartesianMachineRecipe37.isEmpty()||
+       !p->industrialRobotRecipe38.isEmpty()||!p->bridgeGantryRecipe40.isEmpty()||!p->frameMemberRecipe41.isEmpty()){
+        setError(error,"In-place result requires an independent solid without editable history, assembly identity or engineering receipt. Choose a separate copy instead.");return false;
+    }
+    if(!liveRigidMates_.isEmpty()||!liveArticulatedJoints_.isEmpty()||
+       std::any_of(parts_.cbegin(),parts_.cend(),[&](const Part& q){return q.assemblyJointParentBodyId==targetId;})){
+        setError(error,"In-place result cannot modify a live or tree assembly constraint scope.");return false;
+    }
+    if(error)error->clear();return true;
+}
+bool SceneDocument::commitProfileSolid54(const ProfileSolidRequest54& request,quint64 reviewedRevision,QString* error,bool trackDefinition){
+    if(trackDefinition&&request.replaceTarget){setError(error,"Tracked profiles must create a separate result body.");return false;}
+    if(reviewedRevision!=documentRevisionSerial()){setError(error,"Document changed after preview; review again.");return false;}
+    if(!request.replaceTarget&&parts_.size()>=kMaxObjects){setError(error,"Scene object limit reached.");return false;}
+    TopoDS_Shape shape;if(!buildProfileSolid54(request,&shape,error))return false;
+    if(request.replaceTarget){
+        QVector<Part> staged=parts_;
+        for(auto& part:staged)if(part.id==request.targetId){part.shape=shape;part.geometryToken=generatedId();break;}
+        // Reuse the existing dependency transaction: any downstream failure aborts.
+        if(!propagateLinkedBodies(&staged,error))return false;
+        checkpoint();parts_=std::move(staged);return true;
+    }
+    QString name;switch(request.operation){case ProfileOperation54::Extrude:name="Profile Extrusion";break;case ProfileOperation54::Loft:name="Profile Loft";break;case ProfileOperation54::Revolve:name="Profile Revolution";break;case ProfileOperation54::Sweep:name="Profile Sweep";break;}
+    switch(request.resultMode){case ProfileResult54::Join:name+=" Join Copy";break;case ProfileResult54::Cut:name+=" Cut Copy";break;case ProfileResult54::Intersect:name+=" Intersection Copy";break;default:break;}
+    Part part{generatedId(),uniqueName(name),shape};
+    if(trackDefinition){
+        if(std::count_if(parts_.cbegin(),parts_.cend(),[](const Part& p){return !p.profileFeature61.isEmpty();})>=64){setError(error,"Tracked profile limit is 64 per scene.");return false;}
+        part.profileFeature61=profile61::encode(part.id,part.geometryToken,request);
+        QVector<Part> candidate=parts_;candidate.append(part);
+        if(!propagateLinkedBodies(&candidate,error))return false;
+        checkpoint();parts_=std::move(candidate);return true;
+    }
+    checkpoint();parts_.append(std::move(part));return true;
+}
+
+bool SceneDocument::trackedProfileCurrent61(const QString& id,QString* error) const{
+    const auto* owner=find(id);if(!owner||owner->profileFeature61.isEmpty()){setError(error,"Select a tracked profile result.");return false;}
+    QStringList pending{id};QSet<QString> visited;
+    while(!pending.isEmpty()){
+        const auto next=pending.takeLast();if(visited.contains(next))continue;visited.insert(next);
+        const auto* part=find(next);if(!part||part->profileFeature61.isEmpty())continue;
+        if(!trackedProfileState61(parts_,*part,error))return false;
+        ProfileSolidRequest54 request;QString token;if(!profile61::decode(part->profileFeature61,part->id,&token,&request,error))return false;
+        const auto refs=profile61::sources(request);for(auto it=refs.cbegin();it!=refs.cend();++it)pending.append(it.key());
+    }
+    if(error)error->clear();return true;
+}
+bool SceneDocument::reviewTrackedProfile61(const QString& id,const ProfileSolidRequest54& request,quint64 reviewedRevision,bool commit,TopoDS_Shape* preview,QString* error){
+    const auto* owner=find(id);
+    if(reviewedRevision!=documentRevisionSerial()||!owner||owner->profileFeature61.isEmpty()||!profile61::eligible(*owner)||request.replaceTarget){setError(error,"Tracked profile is unavailable, incompatible or review is stale.");return false;}
+    if(owner->profileFeature61.value("outputToken").toString()!=owner->geometryToken){setError(error,"Result was directly modified. Restore or detach its definition before editing.");return false;}
+    ProfileSolidRequest54 validated;QString token;const auto encoded=profile61::encode(id,owner->geometryToken,request);
+    if(!profile61::decode(encoded,id,&token,&validated,error))return false;
+    QVector<Part> candidate=parts_;
+    auto it=std::find_if(candidate.begin(),candidate.end(),[&](const Part& p){return p.id==id;});
+    it->profileFeature61=encoded;
+    if(!planLinkedBodyOrder(candidate,nullptr,error))return false;
+    TopoDS_Shape shape;if(!buildProfileSolid54(validated,&shape,error))return false;
+    it->shape=shape;it->geometryToken=generatedId();it->profileFeature61=profile61::encode(id,it->geometryToken,validated);
+    if(!propagateLinkedBodies(&candidate,error))return false;
+    if(preview)*preview=shape;
+    if(commit){checkpoint();parts_=std::move(candidate);}
+    if(error)error->clear();return true;
+}
+bool SceneDocument::detachTrackedProfile61(const QString& id,quint64 reviewedRevision,QString* error){
+    if(reviewedRevision!=documentRevisionSerial()){setError(error,"Document changed; review detachment again.");return false;}
+    for(int i=0;i<parts_.size();++i)if(parts_[i].id==id&&!parts_[i].profileFeature61.isEmpty()){
+        checkpoint();parts_[i].profileFeature61=QJsonObject{};if(error)error->clear();return true;
+    }
+    setError(error,"Select a tracked profile result.");return false;
 }
 
 bool SceneDocument::thickenSurfaceBody(const QString& surfaceBodyId,double thicknessMm,QString* error) {
@@ -2598,6 +3027,7 @@ bool SceneDocument::scaleNonUniform(const QString& id,double factorX,double fact
 
 bool SceneDocument::duplicate(const QString& id, double dx, double dy, double dz, QString* error) {
     const Part* part = find(id);
+    if(part&&!part->externalComponent62.isEmpty()){setError(error,"Use the external model revision workflow or detach its family first.");return false;}
     if (!part) { setError(error, "Object not found."); return false; }
     if (!finiteOffset(dx) || !finiteOffset(dy) || !finiteOffset(dz)) { setError(error, "Duplicate offset out of range."); return false; }
     if (!part->componentDefinitionId.isEmpty()&&hasDrivenRevoluteAncestor(*part,parts_)) {
@@ -2647,6 +3077,7 @@ bool SceneDocument::makeComponent(const QString& id,const QString& componentName
     const QString name = componentName.trimmed();
     if (!part) { setError(error,"Object not found."); return false; }
     if (name.isEmpty() || name.size() > 120 || name.contains('\n') || name.contains('\r')) { setError(error,"Component name must contain 1 to 120 single-line characters."); return false; }
+    if(!part->profileFeature61.isEmpty()){setError(error,"Detach the tracked profile before converting it into a component occurrence.");return false;}
     if (!part->componentDefinitionId.isEmpty()) { setError(error,"This body is already a component occurrence."); return false; }
     checkpoint();
     part->componentDefinitionId = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -2658,6 +3089,7 @@ bool SceneDocument::makeComponent(const QString& id,const QString& componentName
 
 bool SceneDocument::insertComponentOccurrence(const QString& sourceBodyId,double x,double y,double z,QString* error) {
     const Part* source = find(sourceBodyId);
+    if(source&&!source->externalComponent62.isEmpty()){setError(error,"Use the external model revision workflow or detach its family first.");return false;}
     if (!source) { setError(error,"Source body not found."); return false; }
     if (source->componentDefinitionId.isEmpty()) { setError(error,"Make the source body a component before inserting occurrences."); return false; }
     if (hasDrivenRevoluteAncestor(*source,parts_)) {
@@ -2732,6 +3164,7 @@ bool SceneDocument::setFreeOccurrenceOrientation(const QString& bodyId,double ro
 
 bool SceneDocument::synchronizeComponentOccurrences(const QString& sourceBodyId,QString* error) {
     const Part* source=find(sourceBodyId);
+    if(source&&!source->externalComponent62.isEmpty()){setError(error,"Use the external model revision workflow or detach its family first.");return false;}
     if(!source||source->componentDefinitionId.isEmpty()){
         setError(error,"Select a saved component occurrence to update its reusable definition.");return false;
     }
@@ -2777,6 +3210,7 @@ bool SceneDocument::synchronizeComponentOccurrences(const QString& sourceBodyId,
 bool SceneDocument::linearPatternComponentOccurrences(const QString& sourceBodyId,int instanceCount,
         double spacingX,double spacingY,double spacingZ,QString* error) {
     const Part* source=find(sourceBodyId);
+    if(source&&!source->externalComponent62.isEmpty()){setError(error,"Use the external model revision workflow or detach its family first.");return false;}
     if(!source||source->componentDefinitionId.isEmpty()||source->isSurfaceBody){
         setError(error,"Linear component patterns require one solid component occurrence.");return false;
     }
@@ -2823,6 +3257,7 @@ bool SceneDocument::linearPatternComponentOccurrences(const QString& sourceBodyI
 bool SceneDocument::circularPatternComponentOccurrences(const QString& sourceBodyId,int instanceCount,
         double centerX,double centerY,double centerZ,double angleStepDegrees,QString* error) {
     const Part* source=find(sourceBodyId);
+    if(source&&!source->externalComponent62.isEmpty()){setError(error,"Use the external model revision workflow or detach its family first.");return false;}
     if(!source||source->componentDefinitionId.isEmpty()||source->isSurfaceBody){
         setError(error,"Circular component patterns require one solid component occurrence.");return false;
     }
@@ -5319,6 +5754,7 @@ DrawingSheetSourceStatus SceneDocument::drawingSheetSourceStatus(const QString& 
     const bool matchesAggregate=report.storedGeometryToken==report.currentGeometryToken;
     const bool matchesSingleBody=sources.size()==1&&report.storedGeometryToken==sources.first()->geometryToken;
     const bool metadataMatches=report.storedDataToken==report.currentDataToken;
+    const bool profilesCurrent=std::all_of(sources.cbegin(),sources.cend(),[&](const Part* p){return p->profileFeature61.isEmpty()||trackedProfileCurrent61(p->id);});
     // Sheet-level acknowledgement is separate from per-annotation approval.
     // A stale edge measurement or GD&T frame stays stale even after a user
     // refreshes the aggregate source fingerprint. This protects references
@@ -5334,7 +5770,7 @@ DrawingSheetSourceStatus SceneDocument::drawingSheetSourceStatus(const QString& 
             report.staleAnnotationIds.append(annotation.id);
     }
     report.staleAnnotationIds.removeDuplicates();report.staleAnnotationIds.sort();
-    report.state=((matchesAggregate||matchesSingleBody)&&metadataMatches&&
+    report.state=((matchesAggregate||matchesSingleBody)&&metadataMatches&&profilesCurrent&&
                   report.staleAnnotationIds.isEmpty())?
                  DrawingSourceState::Current:DrawingSourceState::Stale;
     return report;
@@ -7029,6 +7465,18 @@ bool SceneDocument::propagateLinkedBodies(QVector<Part>* staged,QString* error) 
     // cycle checks prevent an impossible update from entering the document.
     for(int i:order){
         Part& linked=(*staged)[i];
+        if(!linked.profileFeature61.isEmpty()){
+            if(trackedProfileState61(*staged,linked,nullptr))continue;
+            ProfileSolidRequest54 request;QString token;
+            if(!profile61::decode(linked.profileFeature61,linked.id,&token,&request,error))return false;
+            if(!profile61::eligible(linked)||token!=linked.geometryToken){setError(error,"Tracked profile was directly modified; restore or detach it first.");return false;}
+            if(!rebindProfileInputs61(parts_,*staged,&request,error))return false;
+            SceneDocument review;review.parts_=*staged;TopoDS_Shape rebuilt;
+            if(!review.buildProfileSolid54(request,&rebuilt,error))return false;
+            linked.shape=rebuilt;linked.geometryToken=generatedId();linked.profileFeature61=profile61::encode(linked.id,linked.geometryToken,request);
+            if(!trackedProfileState61(*staged,linked,error))return false;
+            continue;
+        }
         if(!linked.linkedFoldedFlatSourceId.isEmpty()){
             const int sourceIndex=indices.value(linked.linkedFoldedFlatSourceId,-1);
             if(sourceIndex<0||sourceIndex==i){
@@ -7402,6 +7850,31 @@ bool SceneDocument::addParametricRectangularExtrusion(double width,double height
     }catch(const Standard_Failure& e){setError(error,QStringLiteral("Parametric sketch kernel error: %1").arg(e.what()));}
     catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));}
     return false;
+}
+
+// Each independently constrained loop may contain line/arc/Bezier edges. Use
+// existing exact sketch builders, then subtract complete contained cutouts.
+// The result is a detached solid; no new editable scene schema in this pass.
+bool SceneDocument::buildMultiLoopSketch60(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
+        double depth,const SketchPlane& plane,TopoDS_Shape* output,QString* error) const{
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!output||loops.isEmpty()||loops.size()>9||loops.size()!=boundaries.size())return fail("Provide one outer and up to eight independent inner sketch loops.");
+    try{
+        TopoDS_Shape working;if(!buildSketchExtrusion(loops[0],boundaries[0],depth,plane,&working,error))return false;
+        for(int i=1;i<loops.size();++i){TopoDS_Shape bore,result;if(!buildSketchExtrusion(loops[i],boundaries[i],depth,plane,&bore,error))return false;
+            GProp_GProps before,cut,after;BRepGProp::VolumeProperties(working,before);BRepGProp::VolumeProperties(bore,cut);
+            if(!linkedBooleanResult(working,bore,"Cut",&result,error))return false;
+            while(!result.IsNull()&&result.ShapeType()==TopAbs_COMPOUND){TopoDS_Iterator it(result);if(!it.More())return fail("Empty multi-loop result.");const auto child=it.Value();it.Next();if(it.More())return fail("Disconnected multi-loop result.");result=child;}
+            if(result.IsNull()||result.ShapeType()!=TopAbs_SOLID||!validShape(result,error))return fail("Multi-loop result is not a valid single solid.");
+            BRepGProp::VolumeProperties(result,after);const double expected=before.Mass()-cut.Mass();if(expected<=1e-9||!std::isfinite(expected)||std::abs(after.Mass()-expected)>std::max(1e-7,cut.Mass()*1e-7))return fail("Inner loop overlaps a prior cutout or lies outside the outer loop.");working=result;
+        }
+        if(!validShape(working,error))return false;*output=working;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::commitMultiLoopSketch60(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,double depth,const SketchPlane& plane,quint64 revision,QString* error){
+    if(revision!=documentRevisionSerial()||parts_.size()>=kMaxObjects){setError(error,"Scene changed or object limit reached.");return false;}
+    TopoDS_Shape shape;if(!buildMultiLoopSketch60(loops,boundaries,depth,plane,&shape,error))return false;
+    Part part{generatedId(),uniqueName("Multi-loop Sketch Solid"),shape};checkpoint();parts_.append(std::move(part));return true;
 }
 
 bool SceneDocument::addConstrainedPolygonExtrusion(const SketchModel& sketch,const QStringList& boundaryPointIds,
@@ -10686,6 +11159,51 @@ bool SceneDocument::prepareHoleOnPlanarFace(const FaceReference& reference,doubl
     return true;
 }
 
+bool SceneDocument::planarFaceOutline60(const FaceReference& ref,QVector<QVector<double>>* output,QString* error) const{
+    auto fail=[&](const QString& why){setError(error,why);return false;};const auto* p=find(ref.partId);
+    if(!output||!p||ref.geometryToken.isEmpty()||p->geometryToken!=ref.geometryToken||ref.faceIndex<1)return fail("Stale or missing planar face reference.");
+    try{TopoDS_Face face;int index=0;for(TopExp_Explorer it(p->shape,TopAbs_FACE);it.More();it.Next())if(++index==ref.faceIndex){face=TopoDS::Face(it.Current());break;}
+        if(face.IsNull()||!BRepCheck_Analyzer(face).IsValid()||BRepAdaptor_Surface(face,true).GetType()!=GeomAbs_Plane)return fail("Select a valid planar face.");
+        const auto frame=BRepAdaptor_Surface(face,true).Plane().Position();const gp_Vec u(frame.XDirection()),v(frame.YDirection());const auto outer=BRepTools::OuterWire(face);int count=0;for(TopExp_Explorer it(face,TopAbs_WIRE);it.More();it.Next())++count;if(outer.IsNull()||count!=1)return fail("Select a face with one outer wire and no internal loops.");
+        std::vector<planar60::Point> points;for(BRepTools_WireExplorer it(outer,face);it.More();it.Next()){if(BRepAdaptor_Curve(it.Current()).GetType()!=GeomAbs_Line||it.CurrentVertex().IsNull())return fail("Only straight boundary edges are supported.");const gp_Vec delta(frame.Location(),BRep_Tool::Pnt(it.CurrentVertex()));points.push_back({delta.Dot(u),delta.Dot(v)});}
+        std::vector<planar60::Point> checked;std::string why;if(!planar60::convex(points,&checked,&why))return fail(QString::fromStdString(why));QVector<QVector<double>> rows;for(auto q:checked)rows.append({q.x,q.y});*output=rows;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::buildFaceHoleBatch60(const FaceReference& ref,const QVector<QVector<double>>& centers,
+        double diameter,double depth,bool throughAll,double ligament,TopoDS_Shape* output,QString* error) const {
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!output||centers.isEmpty()||centers.size()>200||!finitePositive(diameter)||!finitePositive(depth))return fail("Invalid batch diameter, depth or 1–200 hole centers.");
+    if(!canReplaceProfileTarget55(ref.partId,error))return false;
+    const auto* part=find(ref.partId);if(!part||part->geometryToken!=ref.geometryToken||ref.faceIndex<1)return fail("Stale face reference.");
+    try{
+        TopoDS_Face face;int index=0;for(TopExp_Explorer it(part->shape,TopAbs_FACE);it.More();it.Next())if(++index==ref.faceIndex){face=TopoDS::Face(it.Current());break;}
+        if(face.IsNull()||!BRepCheck_Analyzer(face).IsValid()||BRepAdaptor_Surface(face,true).GetType()!=GeomAbs_Plane)return fail("Select a valid planar face.");
+        const auto plane=BRepAdaptor_Surface(face,true).Plane();const auto frame=plane.Position();const auto origin=frame.Location();const gp_Vec u(frame.XDirection()),v(frame.YDirection());
+        const auto wire=BRepTools::OuterWire(face);int count=0;for(TopExp_Explorer it(face,TopAbs_WIRE);it.More();it.Next())++count;
+        if(wire.IsNull()||count!=1)return fail("Current batch requires a single convex straight-edged face without internal loops.");
+        auto local=[&](const gp_Pnt& p){const gp_Vec delta(origin,p);return planar60::Point{delta.Dot(u),delta.Dot(v)};};
+        std::vector<planar60::Point> outline;for(BRepTools_WireExplorer it(wire,face);it.More();it.Next()){
+            if(BRepAdaptor_Curve(it.Current()).GetType()!=GeomAbs_Line||it.CurrentVertex().IsNull())return fail("Current batch requires straight face edges.");outline.push_back(local(BRep_Tool::Pnt(it.CurrentVertex())));
+        }
+        std::vector<planar60::Hole> holes;QVector<HoleCommand> commands;
+        for(const auto& row:centers){if(row.size()!=3)return fail("Each hole needs world X,Y,Z.");HoleCommand cmd;if(!prepareHoleOnPlanarFace(ref,row[0],row[1],row[2],diameter,depth,throughAll,&cmd,error))return false;holes.push_back({local(gp_Pnt(cmd.x,cmd.y,cmd.entryZ)),diameter/2});commands.append(cmd);}
+        std::string why;if(!planar60::holes(outline,holes,ligament,&why))return fail(QString::fromStdString(why));
+        TopoDS_Shape working=BRepBuilderAPI_Copy(part->shape).Shape();
+        for(auto cmd:commands){cmd.sourceShape=working;const auto preview=buildHolePreview(cmd);if(preview.shape.IsNull())return fail(preview.error);
+            if(!throughAll){GProp_GProps before,after;BRepGProp::VolumeProperties(working,before);BRepGProp::VolumeProperties(preview.shape,after);const double expected=std::acos(-1.)*diameter*diameter/4*depth;if(std::abs(before.Mass()-after.Mass()-expected)>std::max(1e-6,expected*1e-6))return fail("Blind hole intersects an existing cavity or exits material before its requested depth.");}
+            working=preview.shape;}
+        int solids=0;for(TopExp_Explorer it(working,TopAbs_SOLID);it.More();it.Next())++solids;
+        if(solids!=1||!validShape(working,error))return fail("Hole batch must retain one valid solid.");
+        *output=working;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::commitFaceHoleBatch60(const FaceReference& face,const QVector<QVector<double>>& centers,
+        double diameter,double depth,bool throughAll,double ligament,quint64 revision,QString* error){
+    if(revision!=documentRevisionSerial()){setError(error,"Scene changed after review.");return false;}
+    TopoDS_Shape result;if(!buildFaceHoleBatch60(face,centers,diameter,depth,throughAll,ligament,&result,error))return false;
+    return commitMachiningShape(face.partId,face.geometryToken,result,error);
+}
+
 bool SceneDocument::prepareCounterbore(const QString& id,double x,double y,double entryZ,double diameter,double depth,
                                        bool throughAll,double headDiameter,double headDepth,HoleCommand* command,
                                        QString* error) const {
@@ -11538,6 +12056,10 @@ bool SceneDocument::splitBody(const QString& id, Axis axis, double planeOffset, 
     const Part* source=find(id);
     if (!source) { setError(error,"Object not found."); return false; }
     if(rejectSurfaceOnlyInput(*source,QStringLiteral("Split solid"),error))return false;
+    for(const auto& part:parts_)if(!part.profileFeature61.isEmpty()){
+        ProfileSolidRequest54 request;QString token;if(!profile61::decode(part.profileFeature61,part.id,&token,&request,error))return false;
+        if(part.id==id||profile61::sources(request).contains(id)){setError(error,"Detach tracked profile definitions before splitting their source or result.");return false;}
+    }
     if (!finiteOffset(planeOffset)) { setError(error,"Split plane offset must be finite and within +/-1,000,000 mm."); return false; }
     if (axis!=Axis::X && axis!=Axis::Y && axis!=Axis::Z) { setError(error,"Choose X, Y, or Z as the split plane normal."); return false; }
     Bnd_Box bounds;
@@ -11850,6 +12372,10 @@ bool SceneDocument::eraseMany(const QStringList& ids, QString* error) {
     for (const auto& id : ids) requested.insert(id);
     if (requested.isEmpty()) return true;
     for (const auto& id : requested) if (!find(id)) { setError(error, "One or more selected bodies no longer exist."); return false; }
+    for(const Part& part:parts_)if(!part.profileFeature61.isEmpty()&&!requested.contains(part.id)){
+        ProfileSolidRequest54 request;QString token;if(!profile61::decode(part.profileFeature61,part.id,&token,&request,error))return false;
+        const auto refs=profile61::sources(request);for(auto it=refs.cbegin();it!=refs.cend();++it)if(requested.contains(it.key())){setError(error,"Delete the dependent tracked profile too, or detach its definition first: "+part.name);return false;}
+    }
     for(const Part& part:parts_)if(!part.linkedFoldedFlatSourceId.isEmpty()&&
        !requested.contains(part.id)&&requested.contains(part.linkedFoldedFlatSourceId)){
         setError(error,"A folded body has an associative flat blank. Delete the dependent blank too.");return false;
@@ -11966,6 +12492,13 @@ bool SceneDocument::redo() {
 bool SceneDocument::saveAs(const QString& path, QString* error) {
     if (path.trimmed().isEmpty()) { setError(error, "Provide a file path."); return false; }
     try {
+        if(std::any_of(parts_.cbegin(),parts_.cend(),[](const Part& p){return !p.profileFeature61.isEmpty();})&&!planLinkedBodyOrder(parts_,nullptr,error))return false;
+        int profileCount=0;
+        for(const auto& part:parts_)if(!part.profileFeature61.isEmpty()){
+            if(++profileCount>64){setError(error,"Tracked profile limit exceeded.");return false;}
+            if(!trackedProfileGeometry61(*this,part,error))return false;
+        }
+        if(!external62::validate(parts_,error))return false;
         QJsonArray array;
         for (const auto& part : parts_) {
             QJsonObject item;
@@ -12119,6 +12652,8 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
             item.insert("supplier",part.supplier);
             item.insert("supplier_part_number",part.supplierPartNumber);
             item.insert("geometry_token",part.geometryToken);
+            if(!part.profileFeature61.isEmpty())item.insert("profile_feature_61",part.profileFeature61);
+            if(!part.externalComponent62.isEmpty())item.insert("external_component_62",part.externalComponent62);
             if(!part.linkedFoldedFlatSourceId.isEmpty()){
                 QJsonObject flatLink;
                 flatLink.insert("source_id",part.linkedFoldedFlatSourceId);
@@ -12975,6 +13510,16 @@ bool SceneDocument::load(const QString& path, QString* error) {
                     setError(error,"Invalid body geometry token.");return false;
                 }
                 candidate.last().geometryToken=item.value("geometry_token").toString();
+            }
+            if(item.contains("profile_feature_61")){
+                const auto raw=item.value("profile_feature_61");ProfileSolidRequest54 request;QString token;
+                if(schema!=kSchema24||!raw.isObject()||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>65536||!profile61::decode(raw.toObject(),candidate.last().id,&token,&request,error)){setError(error,"Invalid saved tracked profile definition.");return false;}
+                candidate.last().profileFeature61=raw.toObject();
+            }
+            if(item.contains("external_component_62")){
+                const auto raw=item.value("external_component_62");
+                if(schema!=kSchema24||!raw.isObject()||raw.toObject().isEmpty()||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>4096){setError(error,"Invalid external component record.");return false;}
+                candidate.last().externalComponent62=raw.toObject();
             }
             candidate.last().materialDensityKgPerM3=materialDensityKgPerM3;
             candidate.last().materialEngineering=materialEngineering;
@@ -13899,8 +14444,18 @@ bool SceneDocument::load(const QString& path, QString* error) {
     // A saved document may contain retargeted links to later independent
     // bodies. Validate every dependency by stable ID, then verify committed
     // geometry in graph order rather than requiring creation order.
+    if(!external62::validate(candidate,error))return false;
     QVector<int> savedOrder;
     if(!planLinkedBodyOrder(candidate,&savedOrder,error))return false;
+    // Review all profile definitions on a detached scene before replacing the live document.
+    if(std::any_of(candidate.cbegin(),candidate.cend(),[](const Part& p){return !p.profileFeature61.isEmpty();})){
+        SceneDocument review;review.parts_=candidate;int count=0;
+        try{for(int index:savedOrder){const Part& p=candidate[index];if(p.profileFeature61.isEmpty())continue;
+            if(++count>64){setError(error,"Tracked profile limit exceeded.");return false;}
+            if(!trackedProfileGeometry61(review,p,error))return false;
+        }}catch(const Standard_Failure& e){setError(error,QString::fromUtf8(e.what()));return false;}
+          catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));return false;}
+    }
     QMap<QString,int> savedIndices;
     for(int i=0;i<candidate.size();++i)savedIndices.insert(candidate[i].id,i);
     for(int i:savedOrder){

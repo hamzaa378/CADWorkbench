@@ -1,0 +1,59 @@
+{
+  "scope": "Independent OCP geometry replay; not compiled application",
+  "cases": [
+    {
+      "name": "hollow circular loft 10/8 inner 4/3",
+      "volume_mm3": 6503.096792930872,
+      "expected_mm3": 6503.096792930871,
+      "solid_count": 1
+    },
+    {
+      "name": "hollow circular loft 10/10 inner 2/2",
+      "volume_mm3": 6031.857894892402,
+      "expected_mm3": 6031.857894892403,
+      "solid_count": 1
+    },
+    {
+      "name": "hollow circular loft 12/18 inner 3/8",
+      "volume_mm3": 30735.248127620143,
+      "expected_mm3": 30735.248127620147,
+      "solid_count": 1
+    },
+    {
+      "name": "closed circular sweep 20/2",
+      "volume_mm3": 1579.1367041742978,
+      "expected_mm3": 1579.1367041742974,
+      "solid_count": 1
+    },
+    {
+      "name": "closed circular sweep 30/5",
+      "volume_mm3": 14804.406601634033,
+      "expected_mm3": 14804.406601634037,
+      "solid_count": 1
+    },
+    {
+      "name": "closed circular sweep 50/3",
+      "volume_mm3": 8882.643960980417,
+      "expected_mm3": 8882.643960980422,
+      "solid_count": 1
+    },
+    {
+      "name": "direct target cut reference",
+      "volume_mm3": 599.9999999999999,
+      "expected_mm3": 600,
+      "solid_count": 1
+    },
+    {
+      "name": "direct target join reference",
+      "volume_mm3": 1400.0,
+      "expected_mm3": 1400,
+      "solid_count": 1
+    },
+    {
+      "name": "direct target intersection reference",
+      "volume_mm3": 399.9999999999999,
+      "expected_mm3": 400,
+      "solid_count": 1
+    }
+  ]
+}

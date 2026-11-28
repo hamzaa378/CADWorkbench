@@ -13,6 +13,8 @@ namespace cad::browserquery {
 struct BodyIndex {
     std::string name, partNumber, material, id, features;
     bool visible=true, surface=false, stale=false;
+    std::string assembly, definition, joint;
+    bool drawing=false, tracks=false;
 };
 inline std::string folded(std::string value) {
     for(char& ch:value) if(static_cast<unsigned char>(ch)<128)
@@ -48,7 +50,7 @@ inline bool matches(const BodyIndex& body,const std::string& query){
         if(key.empty()){
             if(!contains(body.name,raw)&&!contains(body.partNumber,raw)&&
                !contains(body.material,raw)&&!contains(body.id,raw)&&
-               !contains(body.features,raw))return false;
+               !contains(body.features,raw)&&!contains(body.assembly,raw)&&!contains(body.definition,raw)&&!contains(body.joint,raw))return false;
         }else if(key=="name"){
             if(!contains(body.name,value))return false;
         }else if(key=="part"){
@@ -57,6 +59,12 @@ inline bool matches(const BodyIndex& body,const std::string& query){
             if(!contains(body.material,value))return false;
         }else if(key=="feature"){
             if(!contains(body.features,value))return false;
+        }else if(key=="assembly"){
+            if(!contains(body.assembly,value))return false;
+        }else if(key=="definition"){
+            if(!contains(body.definition,value))return false;
+        }else if(key=="joint"){
+            if(!contains(body.joint,value))return false;
         }else if(key=="kind"){
             const auto v=folded(value);
             if(v!="solid"&&v!="surface")return false;
@@ -68,7 +76,11 @@ inline bool matches(const BodyIndex& body,const std::string& query){
             else if(v=="stale"&&!body.stale)return false;
             else if(v!="visible"&&v!="hidden"&&v!="stale")return false;
         }else if(key=="has"){
-            if(folded(value)!="features"||body.features.empty())return false;
+            const auto v=folded(value);
+            if(v=="features"){if(body.features.empty())return false;}
+            else if(v=="drawing"){if(!body.drawing)return false;}
+            else if(v=="tracks"){if(!body.tracks)return false;}
+            else return false;
         }else return false;
     }
     return true;

@@ -25,6 +25,9 @@ add_library(cadcore STATIC
     src/core/LinearStockPlan39.h
     src/core/BridgeGantry40.h
     src/core/IndustrialDesign41.h
+    src/core/ConveyorEngineering45.h
+    src/core/ConveyorMachine46.h
+    src/core/AssemblyComposition47.h
     src/core/RobotPoseIK39.h
     src/core/RobotPoseScene39.cpp
     src/core/EngineeringEquation39.h
@@ -264,6 +267,7 @@ add_executable(CADWorkbench WIN32
     src/ui/WorkshopPlanningDialog.h
     src/ui/WorkshopPlanningDialog.cpp
     src/ui/MainWindow.cpp
+    src/ui/EngineeringFoundations49.cpp
     src/ui/CadViewport.h
     src/ui/CadViewport.cpp
 )

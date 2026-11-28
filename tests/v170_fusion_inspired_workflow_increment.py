@@ -48,10 +48,10 @@ class WorkflowIntegrationTests(unittest.TestCase):
         self.assertIn("void MainWindow::restoreWorkspaceLayout()", MAIN)
 
     def test_dedicated_real_world_workspaces(self):
-        for tab in ('Drawing', 'Sheet Metal', 'Surface'):
+        for tab in ('Drawing', 'Sheet Metal', 'Surface', 'Industrial'):
             self.assertIn(f'addRibbonTab("{tab}"', MAIN)
-        self.assertIn('workspacePicker->addItems({"Design","Assembly","Drawing","Inspect","View","Sheet Metal","Surface"})', MAIN)
-        self.assertIn('static const int tabForWorkspace[]={1,3,6,4,5,7,8};', MAIN)
+        self.assertIn('workspacePicker->addItems({"Design","Assembly","Drawing","Inspect","View","Sheet Metal","Surface","Industrial"})', MAIN)
+        self.assertIn('static const int tabForWorkspace[]={1,3,6,4,5,7,8,9};', MAIN)
         self.assertIn('sheetBlankAction', MAIN)
         self.assertIn('surfaceThickenAction', MAIN)
         self.assertIn('arrangeDrawingViewsAction', MAIN)

@@ -1,0 +1,24 @@
+{
+  "scope": "Independent Python OCP reference, not compiled application",
+  "cases": [
+    {
+      "name": "oblique annular prism",
+      "volume_mm3": 31667.253948185113,
+      "expected_mm3": 31667.253948185116
+    },
+    {
+      "name": "concave oblique prism",
+      "volume_mm3": 7200.0,
+      "expected_mm3": 7200
+    },
+    {
+      "name": "circle to rectangle solid loft",
+      "volume_mm3": 25607.457101982338
+    },
+    {
+      "name": "three mixed sections solid loft",
+      "volume_mm3": 46398.04196268023
+    }
+  ],
+  "all_valid_positive_single_solids": true
+}

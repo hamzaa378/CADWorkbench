@@ -1,0 +1,25 @@
+# Sprint 55 — closure pass 1 of 2
+
+Source candidate based on S54 and the protected S51 HF2 native checkpoint. No new scene or package schema; no legacy commands deleted. This pass reduces specific limitations in the five S54 source-implemented workstreams. The sixth, live external component propagation (U10), remains partial. This is not a claim of full Fusion parity or complete acceptance.
+
+## Direct profile result on the existing body
+The common Extrude/Revolve/Sweep/Loft result dialog retains its four S54 modes by default. For Join, Cut or Intersect, opt in to **Modify the target in place (direct, non-associative)**. It preserves the original target ID and metadata, issues a new geometry token, and stages all downstream existing linked-body rebuilds before either preview approval or commit. Revalidate on commit, one checkpoint, no partial mutation. No-op Join/Cut and in-place no-op Intersect rejected. The source and tool remain if they are distinct bodies. If the target is also a selected profile/path owner, that old reference becomes stale on successful modification.
+
+Conservatively reject any target with existing editable history, derived sources, assembly identity, machine receipts or parent/child constraints; any live mate network in scene is rejected. Drawing source tokens are not silently refreshed; stale drawings still need review. This is not an associative parametric feature record. A target with an existing feature stack must still use the separate-copy workflow.
+
+## Hollow loft
+Zero or one inner loop on every section, two to eight ordered planar section faces. Loft detached outer and inner loops independently, cut the latter, ensure single positive-volume solid, check that full inner volume was removed within tolerance. Reject mismatched loop counts, multiple inner loops or invalid/disconnected geometry. This is through-hollow geometry; wall thickness is not optimized and explicit multi-loop correspondence remains outstanding. A full-volume test is not a minimum wall-thickness or manufacturing certification.
+
+## Closed sweep
+Explicit **Allow closed tangent-continuous path** checkbox, off by default. Permit a single closed edge or a final edge returning to the first point; reject earlier revisits and mixed closed single edges. Check endpoint tangents including closure seam, existing start-plane and orientation constraints, kernel validity and one solid. No corner transition, guide rail, general twist law or associative path record. A sharp corner still rejects.
+
+## Configured copy from a reusable user model
+In File > Reusable model packages > Browse local model library, choose a trusted package and **Extract configured copy**. Verify its envelope, load into a temporary detached scene, choose one named preset from an eligible current parametric body (up to 512 total choices), run the existing transactional parametric/linked-body rebuild, save and reopen before showing a final plain-text summary. Save new-only .cadscene output. No modification of the library package or active document. Source preset must already be stored in the package; arbitrary external expressions, multiple-preset combined solver, assembly fit checks and external occurrence revision propagation are not implemented. A recipient can later edit or publish the resulting scene. Existing package metadata is self-declared and not authenticated.
+
+## Closure cycle
+Six existing partial/source-implemented workstreams (U01, U02, U03, U04, U10, U13) are the scope of this cycle, not all 14 migration workstreams. The eight OPEN workstreams stay queued; no new unrelated tool catalogue. S55 closes the concrete geometry and catalog-copy gaps described above. S56 targets persistent profile dependency definitions with explicit reference recovery, reviewed version-bound component occurrence replacement/propagation and remaining geometry correspondence/transition gaps as feasible. Full feature equivalence cannot be declared before native compilation, actual GUI workflows, historical persistence, Undo/Redo and regression evidence. Do not retire legacy operations prematurely. See `UNIVERSAL_FEATURE_MIGRATION.csv` for each remaining gate. No promised completion or false certification of open issues.
+
+## Evidence scope
+The Python OCP reference script validates nine analytical geometry examples; it does not compile the application or execute the C++ transaction guards. Native `profileClosure55()` is added to the existing articulated scene test program, retaining 130 CTest registrations. Focused static contracts test wiring, not UI execution. See `SPRINT55_DELTA_UI.md` for proposed native UI coverage.
+
+Fresh Python unittest discovery: 1,240 passed, 3 skipped (1,243 run). Separate pytest tests-directory discovery: 452 passed, 3 skipped, 212 subtests passed. These inventories overlap and must not be added. Focused S53–55 Python contracts: 16 passed, 17 subtests passed. Static source audit and manifest preflight passed. No portable C++ suites freshly executed in S55.

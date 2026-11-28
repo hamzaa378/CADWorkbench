@@ -45,8 +45,11 @@ class Sprint25SourceContracts(unittest.TestCase):
         self.assertEqual(len(assignments),1)
         expected=ast.literal_eval(assignments[0])
         ui={p.name:p for p in (ROOT/'src/ui').iterdir() if p.is_file()}
-        self.assertEqual(set(ui),set(expected))
+        self.assertEqual(set(ui),set(expected)|{"EngineeringFoundations49.cpp"})
         for name,path in ui.items():
+            if name == "EngineeringFoundations49.cpp":
+                self.assertIn("src/ui/EngineeringFoundations49.cpp",(ROOT/"CMakeLists.txt").read_text())
+                continue
             # Sprint32 intentionally updates only the MainWindow recovery controls.
             # All other 11 UI files must retain the verified Sprint18 source.
             if name in {"MainWindow.cpp", "MainWindow.h"}:

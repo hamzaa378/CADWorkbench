@@ -1,4 +1,4 @@
-"""Verify flat source manifest, historical HF1 provenance and optional Git index."""
+"""Verify Sprint62 candidate integrity, S44 baseline provenance and optional Git index."""
 from pathlib import Path, PurePosixPath
 import argparse
 import hashlib
@@ -36,18 +36,89 @@ def main():
     args = parser.parse_args()
     original = read_manifest(HIST / MANIFESTS[0])
     require(len(original) == 928 and all(sha(HIST / m) == HIST_PIN for m in MANIFESTS), 'historical HF1 manifest mismatch')
-    for name, digest in original.items():
-        path = (HIST if name in REPLACED else ROOT) / name
-        require(path.is_file() and sha(path) == digest, 'historical HF1 source mismatch: '+name)
-    print('PASS: 925 unchanged original HF1 files and 3 archived original metadata files.')
+    for name in REPLACED:
+        require(sha(HIST / name) == original[name], 'archived HF1 metadata mismatch: '+name)
+    baseline = ROOT / 'docs/s44_baseline/SHA256SUMS.txt'
+    require(sha(baseline) == '3936105e386625ec902df6b1ddc7529e9a1d4f53ffbab9a0e7f67e1a5f3c6038', 'S44 baseline manifest mismatch')
+    prior = read_manifest(baseline)
+    for old, archived in [('README.md','README.md'),('docs/VERIFIED.md','VERIFIED.md')]:
+        require(sha(baseline.parent / archived) == prior[old], 'S44 archived metadata mismatch: '+old)
+    s45 = ROOT / 'docs/s45_baseline/SHA256SUMS.txt'
+    require(sha(s45) == 'b5df8ea6252e28b8270d54f6c1d6caa6a910e8184e615a20b27210151e84ab75', 'S45 baseline manifest mismatch')
+    s45_prior = read_manifest(s45)
+    s46 = ROOT / 'docs/s46_baseline/SHA256SUMS.txt'
+    require(sha(s46) == 'bf10e57e28989b4806a5ee0fb327ce4e69b7f69ec141068705640ec7173740d9', 'S46 baseline manifest mismatch')
+    s46_prior = read_manifest(s46)
+    s47 = ROOT / 'docs/s47_baseline/SHA256SUMS.txt'
+    require(sha(s47) == 'e1cb12d01ea297017d3ff6f3070c8cf9aae47cf389af6d4a270410f193eb4737', 'S47 baseline manifest mismatch')
+    s47_prior = read_manifest(s47)
+    s48 = ROOT / 'docs/s48_baseline/SHA256SUMS.txt'
+    require(sha(s48) == 'ec5220bbc661c01ea86f029befad7e49cb12c4c224e50cceb8b6b67383828478', 'S48 baseline manifest mismatch')
+    s48_prior = read_manifest(s48)
+    s49 = ROOT / 'docs/s49_baseline/SHA256SUMS.txt'
+    require(sha(s49) == '5e9766a63f612b096d534f2568c55c57da1f0c0ccd2a6b3d6a6677bcbb730a8b', 'S49 baseline manifest mismatch')
+    s49_prior = read_manifest(s49)
+    s50 = ROOT / 'docs/s50_baseline/SHA256SUMS.txt'
+    require(sha(s50) == '9ce0eb2dbc2827434039605e92e3b7e9091f8f17553fec671974f7d4dbc0ae71', 'S50 baseline manifest mismatch')
+    s50_prior = read_manifest(s50)
+    s51 = ROOT / 'docs/s51_hf2_baseline/SHA256SUMS.txt'
+    require(sha(s51) == 'ff767134d41780a11f6f00df7f3241037b0278b43a6abffd878afb4ad41cada0', 'S51 HF2 baseline manifest mismatch')
+    s51_prior = read_manifest(s51)
+    print('PASS: historical HF1 and S44–S51 HF2 manifest provenance (candidate source differs).')
     digest = sha(ROOT / MANIFESTS[0])
-    require(sha(ROOT / MANIFESTS[1]) == digest, 'flat manifest mismatch')
+    require(sha(ROOT / MANIFESTS[1]) == digest, 'candidate manifest mismatch')
     expected = read_manifest(ROOT / MANIFESTS[0])
-    require(set(original).issubset(expected), 'original files omitted')
+    require(set(prior).issubset(expected), 'S44 files omitted')
+    require(set(s45_prior).issubset(expected), 'S45 files omitted')
+    require(set(s46_prior).issubset(expected), 'S46 files omitted')
+    print('S46 tracked files modified: '+str(sorted(name for name, value in s46_prior.items() if expected[name] != value)))
+    print('S45 tracked files modified: '+str(sorted(name for name, value in s45_prior.items() if expected[name] != value)))
+    changed = sorted(name for name, value in prior.items() if expected[name] != value)
+    print('S44 tracked files modified: '+str(changed))
+    require(set(s47_prior).issubset(expected), 'S47 files omitted')
+    print('S47 tracked files modified: '+str(sorted(name for name, value in s47_prior.items() if expected[name] != value)))
+    require(set(s48_prior).issubset(expected), 'S48 files omitted')
+    print('S48 tracked files modified: '+str(sorted(name for name, value in s48_prior.items() if expected[name] != value)))
+    require(set(s49_prior).issubset(expected), 'S49 files omitted')
+    print('S49 tracked files modified: '+str(sorted(name for name, value in s49_prior.items() if expected[name] != value)))
+    require(set(s50_prior).issubset(expected), 'S50 files omitted')
+    print('S50 tracked files modified: '+str(sorted(name for name, value in s50_prior.items() if expected[name] != value)))
+    require(set(s51_prior).issubset(expected), 'S51 HF2 files omitted')
+    print('S51 HF2 tracked files modified: '+str(sorted(name for name, value in s51_prior.items() if expected[name] != value)))
+    s52 = ROOT / 'docs/s52_baseline/SHA256SUMS.txt'
+    require(sha(s52) == '12cfaf7cfb5955a2032a5864245d4629de6c925d4d71f41ef0aa880b111448b9', 'S52 baseline manifest mismatch')
+    s52_prior = read_manifest(s52)
+    require(set(s52_prior).issubset(expected), 'S52 files omitted')
+    print('S52 tracked files modified: '+str(sorted(name for name, value in s52_prior.items() if expected[name] != value)))
+    s53 = ROOT / 'docs/s53_baseline/SHA256SUMS.txt'
+    require(sha(s53) == '1a1e25e1126a37a0f5d981642e422a824645e68fe6bea6b4be9342dda92b806d', 'S53 baseline manifest mismatch')
+    s53_prior = read_manifest(s53)
+    require(set(s53_prior).issubset(expected), 'S53 files omitted')
+    print('S53 tracked files modified: '+str(sorted(name for name,value in s53_prior.items() if expected[name]!=value)))
+    s54 = ROOT / 'docs/s54_baseline/SHA256SUMS.txt'
+    require(sha(s54) == '03a3d2b8a83903a52df05b73a67b00c535858d0820567f0fb3c48485adaa5a31', 'S54 baseline manifest mismatch')
+    s54_prior = read_manifest(s54)
+    require(set(s54_prior).issubset(expected), 'S54 files omitted')
+    print('S54 tracked files modified: '+str(sorted(name for name,value in s54_prior.items() if expected[name]!=value)))
+    s55 = ROOT / 'docs/s55_baseline/SHA256SUMS.txt'
+    require(sha(s55) == 'e5459d4074db008ea756f0a8a4b53899f624c2ccddd70640501daf860d1f7e44', 'S55 baseline manifest mismatch')
+    s55_prior = read_manifest(s55)
+    require(set(s55_prior).issubset(expected), 'S55 files omitted')
+    print('S55 tracked files modified: '+str(sorted(name for name,value in s55_prior.items() if expected[name]!=value)))
+    s60 = ROOT / 'docs/s60_baseline/SHA256SUMS.txt'
+    require(sha(s60) == 'e9a1c378bd44135c9eccc87604f47e883ccd038e0e37e0c3ff37440042e2ea47', 'S60 baseline manifest mismatch')
+    s60_prior = read_manifest(s60)
+    require(set(s60_prior).issubset(expected), 'S60 files omitted')
+    print('S60 tracked files modified: '+str(sorted(name for name,value in s60_prior.items() if expected[name]!=value)))
+    s61 = ROOT / 'docs/s61_baseline/SHA256SUMS.txt'
+    require(sha(s61) == 'c0f70aafd63dd6aeb7297b2c06c8b318fea2492165c7a685bf601002bdbf18bb', 'S61 baseline manifest mismatch')
+    s61_prior = read_manifest(s61)
+    require(set(s61_prior).issubset(expected), 'S61 files omitted')
+    print('S61 tracked files modified: '+str(sorted(name for name,value in s61_prior.items() if expected[name]!=value)))
     require(not set(MANIFESTS).intersection(expected), 'manifest self reference')
     for name, value in expected.items():
         path = ROOT / name
-        require(path.is_file() and sha(path) == value, 'flat package file mismatch: '+name)
+        require(path.is_file() and sha(path) == value, 'Sprint62 package file mismatch: '+name)
     expected.update({m: digest for m in MANIFESTS})
     if args.git_index:
         prefix = ['git', '-C', str(ROOT)]
@@ -58,7 +129,7 @@ def main():
             data = subprocess.check_output(prefix + ['show', ':'+name])
             require(hashlib.sha256(data).hexdigest() == value, 'Git index byte mismatch: '+name)
         print(f'PASS: all {len(expected)} Git index files match the package.')
-    print(f'PASS: flat package {len(expected)-2} tracked hashes plus both manifests; manifest SHA256 {digest}')
+    print(f'PASS: Sprint62 package {len(expected)-2} tracked hashes plus both manifests; manifest SHA256 {digest}')
 
 if __name__ == '__main__':
     main()

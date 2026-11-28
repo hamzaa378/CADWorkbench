@@ -6,6 +6,31 @@
 #include "core/IndustrialRobot38.h"
 #include "core/BridgeGantry40.h"
 #include "core/IndustrialDesign41.h"
+#include "core/ConveyorMachine46.h"
+#include "core/ShapeFeatureTree.h"
+#include "core/ModelPackage53.h"
+#include "core/ProfileRecipe60.h"
+#include "core/ProfileFeature61.h"
+#include "core/ExternalComponent62.h"
+#include <BRepAdaptor_Surface.hxx>
+#include <BRep_Tool.hxx>
+#include <TopExp.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <TopoDS_Edge.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopoDS.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Circ.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <TopoDS_Wire.hxx>
+#include <TopoDS_Face.hxx>
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QFile>
@@ -258,8 +283,347 @@ void structuralMembers41(){
     SceneDocument mixed;const QString paths="R RHS 0 0 0 100 200 300 50 35 3 20 S235 7850\nC CHS 500 0 0 600 200 300 40 40 3 -35 S235 7850\nB RECT 1000 0 0 1100 -200 300 70 30 0 90 S235 7850\nA L 1500 0 0 1500 0 400 60 45 4 45 S235 7850\nI I 2000 0 0 1900 200 -300 100 80 5 -90 S235 7850";check(mixed.createFrameMembers41(paths,true,&report,&issue)&&mixed.parts().size()==5,"all five arbitrary oriented sections");
     QStringList mids;for(const auto& p:mixed.parts())mids<<p.id;check(mixed.frameStockDemand41(mids,&rows,&issue)&&rows.contains("374.166")&&rows.contains("CHS-"),"oriented measured cut lengths");
 }
+void indexedConveyor46(){
+    using namespace cad;SceneDocument d;QString issue,report,rows;conveyor46::Input input;conveyor46::Plan plan;
+    check(conveyor46::make(input,&plan),"conveyor reference plan");
+    auto bad=input;bad.beltWidth=1000;
+    check(!d.createConveyorMachine46(bad,true,&report,&issue)&&d.parts().isEmpty()&&!d.canUndo(),"invalid conveyor must not create partial geometry");
+    check(d.createConveyorMachine46(input,false,&report,&issue)&&d.parts().isEmpty()&&!d.canUndo(),"conveyor read-only review");
+    if(!d.createConveyorMachine46(input,true,&report,&issue))throw std::runtime_error("conveyor create: "+issue.toStdString());
+    check(d.parts().size()==22,"conveyor solid inventory");QStringList ids;for(const auto& p:d.parts()){ids<<p.id;BodyDiagnostics b;check(d.diagnoseBody(p.id,&b,&issue)&&b.valid&&b.solids==1,"conveyor valid solid");}
+    const auto stockIds=ids.mid(0,14);check(d.frameStockDemand41(stockIds,&rows,&issue)&&rows.split('\n').size()==14,"conveyor frame stock receipts intact");const auto stock=rows;
+    check(!d.createConveyorMachine46(input,true,&report,&issue)&&d.parts().size()==22,"nonempty design protected");
+    check(d.undo()&&d.parts().isEmpty()&&!d.canUndo()&&d.redo()&&d.parts().size()==22,"conveyor one-step creation undo redo");
+    QStringList scope;check(d.assemblyPoseScope34(ids[21],&scope,&issue)&&scope.size()==3,"three indexed motion joints");
+    QMap<QString,double> target;check(d.sampleAssemblyTracks34(ids[21],plan.seconds,&target,&issue)&&std::abs(target.value(ids[18])-plan.keys.back().angle)<1e-7&&std::abs(target.value(ids[19])-plan.keys.back().angle)<1e-7&&target.value(ids[21])==input.index,"index and both roller coordinates");
+    bool overlap=true;if(!d.reviewAssemblyPoseChecked36(ids[21],target,true,&report,&overlap,&issue,3))throw std::runtime_error("conveyor pose: "+issue.toStdString());
+    check(!overlap&&std::abs(d.find(ids[21])->placementX-input.index)<1e-7,"conveyor applied indexed pose");
+    check(d.undo()&&d.find(ids[21])->jointTranslationMm==0&&d.redo()&&d.find(ids[21])->jointTranslationMm==input.index,"conveyor pose undo redo");
+    QTemporaryDir dir;check(dir.isValid(),"conveyor temp dir");const auto path=dir.path()+"/conveyor.cadscene";check(d.saveAs(path,&issue),"conveyor save");SceneDocument loaded;
+    if(!loaded.load(path,&issue))throw std::runtime_error("conveyor load: "+issue.toStdString());
+    check(loaded.parts().size()==22&&loaded.find(ids[21])&&loaded.find(ids[21])->jointTranslationMm==input.index&&loaded.find(ids[18])->jointMotionKeyframes.size()==static_cast<qsizetype>(plan.keys.size()),"conveyor pose and track persistence");
+    check(loaded.frameStockDemand41(stockIds,&rows,&issue)&&rows==stock,"frame stock unchanged after move and reopen");
+    check(loaded.sampleAssemblyTracks34(ids[21],0,&target,&issue)&&loaded.reviewAssemblyPose34(ids[21],target,true,&report,&issue)&&loaded.find(ids[21])->jointTranslationMm==0,"conveyor return to home");
+}
+void assemblyComposition47(){
+    using namespace cad;QString issue,report;SceneDocument src,dst;
+    auto body=[&](SceneDocument& doc,const QString& name,double x){check(doc.addPrimitive(Primitive::Box,{5,5,5},&issue),"composition box");auto id=doc.parts().last().id;check(doc.makeComponent(id,name,&issue)&&doc.translate(id,x,0,0,&issue),"composition placement");return id;};
+    const auto base=body(src,"Source base",0),slide=body(src,"Source slide",30);check(src.addPrismaticJoint(base,slide,1,0,0,-10,100,&issue)&&src.setJointMotionKeyframes(slide,{{0,0},{2,20}},&issue),"source motion");
+    const auto fixed=body(dst,"Destination base",0),drive=body(dst,"Drive",30);check(dst.addRevoluteJoint(fixed,drive,30,0,0,0,0,1,-180,180,&issue)&&dst.setJointMotionKeyframes(drive,{{0,0},{2,30}},&issue),"destination motion");
+    const auto srcRevision=src.documentRevisionSerial(),before=dst.documentRevisionSerial();
+    check(!dst.insertAssemblySnapshot47(src,"Collision",0,0,0,0,true,&report,&issue)&&dst.documentRevisionSerial()==before&&dst.parts().size()==2,"overlap rejects entire module");
+    check(dst.insertAssemblySnapshot47(src,"Feeder",0,100,0,90,false,&report,&issue)&&dst.documentRevisionSerial()==before&&dst.parts().size()==2,"snapshot preview read only");
+    if(!dst.insertAssemblySnapshot47(src,"Feeder",0,100,0,90,true,&report,&issue))throw std::runtime_error("snapshot: "+issue.toStdString());
+    check(src.documentRevisionSerial()==srcRevision&&dst.parts().size()==4,"source untouched");const auto ib=dst.parts()[2].id,ic=dst.parts()[3].id;
+    check(ib!=base&&ic!=slide&&dst.find(ic)->assemblyJointParentBodyId==ib&&dst.find(ic)->componentDefinitionId!=src.find(slide)->componentDefinitionId,"remapped identities and parent");
+    check(std::abs(dst.find(ic)->jointAxisX)<1e-8&&std::abs(dst.find(ic)->jointAxisY-1)<1e-8&&std::abs(dst.find(ic)->placementY-130)<1e-8,"transformed world axis and occurrence");
+    check(dst.undo()&&dst.parts().size()==2&&dst.redo()&&dst.parts().size()==4&&dst.find(ic),"atomic module undo and redo");
+    const auto revision=dst.documentRevisionSerial();check(!dst.insertAssemblySnapshot47(src,"feeder",0,200,0,0,true,&report,&issue)&&dst.documentRevisionSerial()==revision,"duplicate module name rejected");
+    QVector<SceneDocument::TrackTiming47> timing{{drive,1,2}};QVector<SceneDocument::TrackRatio47> ratios{{drive,ic,.5}};auto wrong=ratios;wrong[0].ratio=1000;
+    check(!dst.compileSceneMotion47(timing,wrong,true,&report,&issue)&&dst.documentRevisionSerial()==revision,"ratio beyond limit rollback");
+    check(dst.compileSceneMotion47(timing,ratios,false,&report,&issue)&&dst.documentRevisionSerial()==revision&&dst.find(ic)->jointMotionKeyframes.last().value==20,"schedule preview no mutation");
+    if(!dst.compileSceneMotion47(timing,ratios,true,&report,&issue))throw std::runtime_error("schedule: "+issue.toStdString());
+    check(dst.find(drive)->jointMotionKeyframes.last().timeSeconds==5&&dst.find(ic)->jointMotionKeyframes.last().value==15&&dst.find(ic)->jointTranslationMm==0,"tracks saved without pose change");
+    check(dst.undo()&&dst.find(ic)->jointMotionKeyframes.last().value==20&&dst.redo()&&dst.find(ic)->jointMotionKeyframes.last().value==15,"atomic schedule undo redo");
+    auto rev=dst.documentRevisionSerial();check(dst.reviewSceneMotionTime47(3,false,&report,&issue)&&dst.documentRevisionSerial()==rev,"whole scene pose preview read only");
+    if(!dst.reviewSceneMotionTime47(3,true,&report,&issue))throw std::runtime_error("scene pose: "+issue.toStdString());
+    check(std::abs(dst.find(drive)->jointAngleDegrees-15)<1e-8&&std::abs(dst.find(ic)->jointTranslationMm-7.5)<1e-8&&std::abs(dst.find(ic)->placementY-137.5)<1e-8,"cross-root physical motion");
+    check(dst.undo()&&dst.find(ic)->jointTranslationMm==0&&dst.redo()&&dst.find(ic)->jointTranslationMm==7.5,"pose undo redo");
+    QTemporaryDir dir;check(dir.isValid(),"composition temp dir");auto path=dir.path()+"/cell.cadscene";check(dst.saveAs(path,&issue),"composition save");SceneDocument loaded;if(!loaded.load(path,&issue))throw std::runtime_error("composition reopen: "+issue.toStdString());
+    check(loaded.parts().size()==4&&loaded.find(ic)->assemblyJointParentBodyId==ib&&loaded.find(ic)->jointMotionKeyframes.last().value==15&&loaded.find(ic)->jointTranslationMm==7.5,"composition and schedule reopen");
+    check(loaded.reviewSceneMotionTime47(5,true,&report,&issue)&&loaded.find(ic)->jointTranslationMm==15,"reopened synchronized movement");
+    // Explicit absolute anchors must not drift when the current follower pose changes.
+    QVector<SceneDocument::TrackRatio47> anchored{{drive,ic,.5,true,0,0}};
+    check(loaded.compileSceneMotion47({},anchored,true,&report,&issue)&&loaded.find(ic)->jointMotionKeyframes.last().value==15,"S49 absolute anchors independent of current pose");
+    const auto poseSerial=loaded.documentRevisionSerial();const auto savedDrive=loaded.find(drive)->jointMotionKeyframes;const auto savedFollower=loaded.find(ic)->jointMotionKeyframes;
+    const auto sameTracks=[](const auto& a,const auto& b){if(a.size()!=b.size())return false;for(int i=0;i<a.size();++i)if(a[i].timeSeconds!=b[i].timeSeconds||a[i].value!=b[i].value)return false;return true;};
+    check(loaded.reviewLinkedPose50(anchored,{{drive,40}},false,&report,&issue)&&loaded.documentRevisionSerial()==poseSerial&&loaded.find(ic)->jointTranslationMm==15,"S50 linked preview detached");
+    check(!loaded.reviewLinkedPose50(anchored,{{ic,10}},true,&report,&issue)&&loaded.documentRevisionSerial()==poseSerial,"S50 direct follower rejected");
+    auto badAnchor=anchored;badAnchor[0].ratio=100;check(!loaded.reviewLinkedPose50(badAnchor,{{drive,40}},true,&report,&issue)&&loaded.documentRevisionSerial()==poseSerial,"S50 follower limit rollback");
+    check(loaded.reviewLinkedPose50(anchored,{{drive,40}},true,&report,&issue)&&std::abs(loaded.find(ic)->jointTranslationMm-20)<1e-8&&std::abs(loaded.find(ic)->placementY-150)<1e-8,"S50 cross-root static target");
+    check(sameTracks(loaded.find(drive)->jointMotionKeyframes,savedDrive)&&sameTracks(loaded.find(ic)->jointMotionKeyframes,savedFollower),"S50 linked pose leaves saved tracks untouched");
+    check(loaded.undo()&&loaded.find(ic)->jointTranslationMm==15&&loaded.redo()&&loaded.find(ic)->jointTranslationMm==20,"S50 linked pose undo redo");
+    check(loaded.saveAs(dir.filePath("linked50.cadscene"),&issue),"S50 linked pose save");SceneDocument linkedReopen;check(linkedReopen.load(dir.filePath("linked50.cadscene"),&issue)&&linkedReopen.find(ic)->jointTranslationMm==20&&sameTracks(linkedReopen.find(ic)->jointMotionKeyframes,savedFollower),"S50 linked pose reopen");
+    // Real industrial composition: original conveyor keeps stock receipts;
+    // imported robot retains tree motion but intentionally loses its source recipe.
+    SceneDocument conveyor,robot;conveyor46::Input input;check(conveyor.createConveyorMachine46(input,true,&report,&issue),"cell conveyor");check(robot.createIndustrialRobot38({200,180,.1},"Robot",&report,&issue),"cell robot");
+    QStringList stockIds;for(int i=0;i<14;i++)stockIds<<conveyor.parts()[i].id;QString stock,after;check(conveyor.frameStockDemand41(stockIds,&stock,&issue),"cell stock prior");
+    if(!conveyor.insertAssemblySnapshot47(robot,"Robot cell",4000,0,0,90,true,&report,&issue))throw std::runtime_error("industrial module: "+issue.toStdString());
+    check(conveyor.parts().size()==47&&conveyor.frameStockDemand41(stockIds,&after,&issue)&&after==stock,"47-solid composed cell and existing stock receipts");
+    check(conveyor.reviewSceneMotionTime47(0,true,&report,&issue),"composed industrial home pose");
+}
+void gapClosure48(){
+    using namespace cad;SceneDocument d;QString issue,report;
+    check(d.addPrimitive(Primitive::Box,{5,5,5},&issue),"S48 component source");const auto source=d.parts().last().id;
+    check(d.makeComponent(source,"Reusable",&issue)&&d.insertComponentOccurrence(source,40,0,0,&issue),"S48 insert instance");const auto target=d.parts().last().id,occ=d.find(target)->occurrenceId;
+    check(d.setDrawingSheetSettings(target,DrawingSheetSettings{},&issue)&&d.scale(source,2,&issue),"S48 drawing and source edit");
+    const auto rev=d.documentRevisionSerial();const auto old=d.find(target)->geometryToken;
+    check(d.reviewComponentSynchronization48(source,false,&report,&issue)&&d.documentRevisionSerial()==rev&&d.find(target)->geometryToken==old,"S48 preview detached");
+    check(d.reviewComponentSynchronization48(source,true,&report,&issue)&&d.find(target)->occurrenceId==occ&&d.find(target)->geometryToken!=old,"S48 reviewed geometry commit");
+    check(d.drawingSheetSourceStatus(target).state==DrawingSourceState::Stale,"S48 sheet becomes stale");
+    const auto before=d.documentRevisionSerial();check(d.reviewDrawingRefresh48({target},false,&report,&issue)&&d.documentRevisionSerial()==before&&d.drawingSheetSourceStatus(target).state==DrawingSourceState::Stale,"S48 drawing preview detached");
+    check(!d.reviewDrawingRefresh48({target,target},true,&report,&issue)&&d.documentRevisionSerial()==before,"S48 duplicate batch rollback");
+    check(d.reviewDrawingRefresh48({target},true,&report,&issue)&&d.drawingSheetSourceStatus(target).state==DrawingSourceState::Current,"S48 reviewed drawing refresh");
+    check(d.undo()&&d.drawingSheetSourceStatus(target).state==DrawingSourceState::Stale&&d.redo()&&d.drawingSheetSourceStatus(target).state==DrawingSourceState::Current,"S48 drawing undo redo");
+    check(d.addPrimitive(Primitive::Box,{5,5,5},&issue),"S48 obstruction");const auto blocker=d.parts().last().id;check(d.translate(blocker,43,0,0,&issue),"S48 obstacle placement");const auto guard=d.documentRevisionSerial();const auto saved=d.find(target)->geometryToken;
+    check(!d.reviewComponentSynchronization48(source,true,&report,&issue)&&d.documentRevisionSerial()==guard&&d.find(target)->geometryToken==saved,"S48 overlap rollback");
+    QTemporaryDir dir;check(dir.isValid()&&d.saveAs(dir.filePath("s48.cadscene"),&issue),"S48 save");SceneDocument loaded;check(loaded.load(dir.filePath("s48.cadscene"),&issue)&&loaded.find(target)->occurrenceId==occ&&loaded.drawingSheetSourceStatus(target).state==DrawingSourceState::Current,"S48 reopen reviewed links");
+}
+void foundations49(){
+    using namespace cad;SceneDocument d;QString issue,report;
+    for(int i=0;i<2;++i)check(d.addPrimitive(Primitive::Box,{30,20,10},&issue),"S49 drawing source");
+    const auto first=d.parts()[0].id,second=d.parts()[1].id;
+    for(const auto& id:{first,second}){const auto* p=d.find(id);QMap<QString,double> witness;check(captureStableEdgeAnchor(p->shape,1,&witness,&issue),"S49 witness capture");DrawingEdgeDimensionAnnotation dim;dim.id=id==first?"s49-first":"s49-second";dim.sourceBodyId=id;dim.sourceGeometryToken=p->geometryToken;dim.edgeIndex=1;dim.kind="LENGTH";dim.view="TOP";dim.edgeAnchor=witness;DrawingSheetSettings settings;settings.edgeDimensionAnnotations.append(dim);if(id==second)settings.gdtFrames.append({"s49-gdt",id,p->geometryToken,"POSITION",.1,"A","B","C",20,20});check(d.setDrawingSheetSettings(id,settings,&issue),"S49 saved drawing");}
+    check(d.translate(first,2,0,0,&issue)&&d.translate(second,3,0,0,&issue),"S49 source revisions");const auto serial=d.documentRevisionSerial();const auto old=d.find(first)->drawingSettings;
+    check(!d.reviewDrawingRepair49({first,second},true,&report,&issue)&&d.documentRevisionSerial()==serial&&d.find(first)->drawingSettings==old,"S49 stale GD&T blocks whole repair batch");
+    check(d.reviewDrawingRepair49({first},false,&report,&issue)&&d.documentRevisionSerial()==serial&&d.find(first)->drawingSettings==old,"S49 detached combined drawing preview");
+    check(d.reviewDrawingRepair49({first},true,&report,&issue)&&d.drawingSheetSourceStatus(first).state==DrawingSourceState::Current,"S49 combined repair and refresh");
+    check(d.undo()&&d.find(first)->drawingSettings==old&&d.redo()&&d.drawingSheetSourceStatus(first).state==DrawingSourceState::Current,"S49 combined repair undo redo");
+    QTemporaryDir dir;check(dir.isValid()&&d.saveAs(dir.filePath("s49.cadscene"),&issue),"S49 repair save");SceneDocument reopened;check(reopened.load(dir.filePath("s49.cadscene"),&issue)&&reopened.drawingSheetSourceStatus(first).state==DrawingSourceState::Current&&reopened.drawingSheetSourceStatus(second).staleAnnotationIds.contains("s49-gdt"),"S49 repaired link persistence and GD&T still stale");
+}
+
+void modelReuse53(){
+    using namespace cad;
+    SceneDocument doc;QString error;QTemporaryDir temp;
+    check(temp.isValid()&&doc.addPrimitive(Primitive::Box,{20,10,5},&error),"S53 source box");
+    const auto source=doc.parts().first();QVector<FaceReference> sections;
+    int index=0;
+    for(TopExp_Explorer ex(source.shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++index;BRepAdaptor_Surface surf(TopoDS::Face(ex.Current()),true);
+        if(surf.GetType()==GeomAbs_Plane&&std::abs(surf.Plane().Axis().Direction().Z())>.99)
+            sections.append({source.id,source.geometryToken,index});
+    }
+    check(sections.size()==2,"S53 planar sections");
+    const auto rev=doc.documentRevisionSerial();TopoDS_Shape preview;
+    check(doc.buildFaceSolid53({sections[0]},false,2,0,10,&preview,&error),"S53 general extrusion");
+    GProp_GProps volume;BRepGProp::VolumeProperties(preview,volume);
+    check(std::abs(volume.Mass()-2000)<1e-4&&doc.documentRevisionSerial()==rev,"S53 preview volume/no mutation");
+    check(!doc.buildFaceSolid53({sections[0]},false,2,0,0,&preview,&error),"S53 in-plane extrusion rejected");
+    check(!doc.commitFaceSolid53({sections[0]},false,0,0,10,rev+1,&error),"S53 stale preview rejected");
+    check(doc.commitFaceSolid53({sections[0]},false,2,0,10,rev,&error)&&doc.parts().size()==2,"S53 commit");
+    check(doc.undo()&&doc.parts().size()==1&&doc.redo()&&doc.parts().size()==2,"S53 atomic undo/redo");
+    check(doc.buildFaceSolid53(sections,true,0,0,0,&preview,&error),"S53 solid loft");
+    BRepGProp::VolumeProperties(preview,volume);
+    check(std::abs(volume.Mass()-1000)<1e-4,"S53 solid loft volume");
+    check(!doc.buildFaceSolid53({sections[0],sections[0]},true,0,0,0,&preview,&error),"S53 duplicate section rejected");
+    check(doc.commitFaceSolid53(sections,true,0,0,0,doc.documentRevisionSerial(),&error),"S53 loft commit");
+    const auto scene=temp.filePath("source.cadscene");
+    check(doc.saveAs(scene,&error),"S53 save");
+    package53::Package p{{"Bracket","Example author","1.0","Example terms"},{}},decoded;
+    check(package53::readBounded(scene,package53::MaxPayload,&p.scene,&error),"S53 package read");
+    QByteArray encoded;
+    check(package53::encode(p,&encoded,&error)&&package53::decode(encoded,&decoded,&error)&&decoded.scene==p.scene,"S53 package round trip");
+    auto bad=encoded;bad.chop(1);
+    check(!package53::decode(bad,&decoded,&error)&&decoded.scene==p.scene,"S53 truncated package rejected without mutating output");
+    const auto copy=temp.filePath("copy.cadscene");
+    check(package53::writeNew(copy,decoded.scene,&error)&&!package53::writeNew(copy,decoded.scene,&error),"S53 no overwrite");
+    SceneDocument reopened;check(reopened.load(copy,&error)&&reopened.parts().size()==3,"S53 editable copy");
+}
+
+void profileSolids54(){
+    using namespace cad;
+    SceneDocument doc;QString error;
+    check(doc.addPrimitive(Primitive::Box,{20,10,5},&error),"S54 box");
+    const auto source=doc.parts().first();FaceReference bottom,top;EdgeReference path;bool reverse=false;
+    int index=0;
+    for(TopExp_Explorer ex(source.shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++index;BRepAdaptor_Surface surf(TopoDS::Face(ex.Current()),true);
+        if(surf.GetType()!=GeomAbs_Plane||std::abs(surf.Plane().Axis().Direction().Z())<.99)continue;
+        if(std::abs(surf.Plane().Location().Z())<1e-6)bottom={source.id,source.geometryToken,index};
+        else top={source.id,source.geometryToken,index};
+    }
+    index=0;
+    for(TopExp_Explorer ex(source.shape,TopAbs_EDGE);ex.More();ex.Next()){
+        ++index;auto edge=TopoDS::Edge(ex.Current());edge.Orientation(TopAbs_FORWARD);TopoDS_Vertex a,b;TopExp::Vertices(edge,a,b,true);
+        if(a.IsNull()||b.IsNull())continue;const auto p=BRep_Tool::Pnt(a),q=BRep_Tool::Pnt(b);
+        if(std::abs(p.Z()-q.Z())>4.99){path={source.id,source.geometryToken,index};reverse=p.Z()>q.Z();break;}
+    }
+    check(!bottom.partId.isEmpty()&&!top.partId.isEmpty()&&!path.partId.isEmpty(),"S54 source topology");
+    const auto rev=doc.documentRevisionSerial();TopoDS_Shape out;
+    auto volume=[&]{GProp_GProps props;BRepGProp::VolumeProperties(out,props);return props.Mass();};
+    ProfileSolidRequest54 req;req.operation=ProfileOperation54::Revolve;req.sections={bottom};req.x=-5;req.degrees=90;
+    check(doc.buildProfileSolid54(req,&out,&error)&&std::abs(volume()-200*15*std::acos(-1.0)/2)<1e-3,"S54 quarter revolve");
+    req.degrees=-180;check(doc.buildProfileSolid54(req,&out,&error)&&std::abs(volume()-200*15*std::acos(-1.0))<1e-3,"S54 signed revolve");
+    req.x=10;check(!doc.buildProfileSolid54(req,&out,&error),"S54 axis crossing rejected");
+    req.x=-5;req.z=1;check(!doc.buildProfileSolid54(req,&out,&error),"S54 off-plane axis rejected");
+    req={};req.operation=ProfileOperation54::Sweep;req.sections={bottom};req.path={path};req.reverseFirstEdge=reverse;
+    check(doc.buildProfileSolid54(req,&out,&error)&&std::abs(volume()-1000)<1e-4,"S54 straight profile sweep");
+    req.path={path,path};check(!doc.buildProfileSolid54(req,&out,&error),"S54 duplicate path rejected");
+    req.path={path};req.reverseFirstEdge=!reverse;check(!doc.buildProfileSolid54(req,&out,&error),"S54 wrong start rejected");
+    req={};req.sections={top};req.z=5;req.resultMode=ProfileResult54::Join;req.targetId=source.id;req.targetToken=source.geometryToken;
+    check(doc.buildProfileSolid54(req,&out,&error)&&std::abs(volume()-2000)<1e-4,"S54 join copy");
+    req.sections={bottom};req.z=2;req.resultMode=ProfileResult54::Cut;
+    check(doc.buildProfileSolid54(req,&out,&error)&&std::abs(volume()-600)<1e-4,"S54 cut copy");
+    req.resultMode=ProfileResult54::Intersect;
+    check(doc.buildProfileSolid54(req,&out,&error)&&std::abs(volume()-400)<1e-4,"S54 intersect copy");
+    check(doc.documentRevisionSerial()==rev&&doc.parts().size()==1,"S54 previews non-mutating");
+    check(!doc.commitProfileSolid54(req,rev+1,&error),"S54 stale commit rejected");
+    check(doc.commitProfileSolid54(req,rev,&error)&&doc.parts().size()==2&&doc.find(source.id)->geometryToken==source.geometryToken,"S54 independent result");
+    check(doc.undo()&&doc.parts().size()==1&&doc.redo()&&doc.parts().size()==2,"S54 undo redo");
+    QTemporaryDir temp;check(temp.isValid()&&doc.saveAs(temp.filePath("s54.cadscene"),&error),"S54 save");SceneDocument loaded;
+    check(loaded.load(temp.filePath("s54.cadscene"),&error)&&loaded.parts().size()==2,"S54 reopen");
+    package53::Package a{{"Example","Author","1","Terms"},"scene"},b=a;
+    check(package53::compareRevisions54(a,b).contains("Same declared"),"S54 duplicate comparison");
+    b.scene="changed";check(package53::compareRevisions54(a,b).contains("CONFLICT"),"S54 version collision");
+    b.metadata.version="2";check(package53::compareRevisions54(a,b).contains("Different version"),"S54 revision comparison");
+    b.metadata.author="Other";check(package53::compareRevisions54(a,b).contains("Different declared"),"S54 family comparison");
+}
+
+void profileClosure55(){
+    using namespace cad;
+    QString error;TopoDS_Shape output;
+    auto volume=[](const TopoDS_Shape& shape){GProp_GProps g;BRepGProp::VolumeProperties(shape,g);return g.Mass();};
+    SceneDocument direct;check(direct.addPrimitive(Primitive::Box,{20,10,5},&error),"S55 ordinary solid");
+    const auto original=direct.parts().first();FaceReference bottom;
+    int i=0;for(TopExp_Explorer ex(original.shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++i;BRepAdaptor_Surface surf(TopoDS::Face(ex.Current()),true);
+        if(surf.GetType()==GeomAbs_Plane&&std::abs(surf.Plane().Axis().Direction().Z())>.99&&std::abs(surf.Plane().Location().Z())<1e-6)bottom={original.id,original.geometryToken,i};
+    }
+    check(!bottom.partId.isEmpty(),"S55 bottom face");
+    ProfileSolidRequest54 req;req.sections={bottom};req.z=2;req.resultMode=ProfileResult54::Cut;req.targetId=original.id;req.targetToken=original.geometryToken;req.replaceTarget=true;
+    const auto rev=direct.documentRevisionSerial();
+    check(direct.buildProfileSolid54(req,&output,&error)&&std::abs(volume(output)-600)<1e-4&&direct.documentRevisionSerial()==rev,"S55 direct preview");
+    check(!direct.commitProfileSolid54(req,rev+1,&error)&&direct.documentRevisionSerial()==rev,"S55 stale review rejected");
+    check(direct.commitProfileSolid54(req,rev,&error)&&direct.parts().size()==1&&direct.find(original.id)->geometryToken!=original.geometryToken&&std::abs(volume(direct.find(original.id)->shape)-600)<1e-4,"S55 direct cut identity");
+    check(!direct.buildProfileSolid54(req,&output,&error),"S55 stale face rejected");
+    check(direct.undo()&&direct.find(original.id)->geometryToken==original.geometryToken&&direct.redo(),"S55 direct undo redo");
+    QTemporaryDir tmp;check(tmp.isValid()&&direct.saveAs(tmp.filePath("direct.cadscene"),&error),"S55 save");
+    SceneDocument loaded;check(loaded.load(tmp.filePath("direct.cadscene"),&error)&&loaded.find(original.id)&&std::abs(volume(loaded.find(original.id)->shape)-600)<1e-4,"S55 reopen direct result");
+    SceneDocument dependency;
+    check(dependency.addPrimitive(Primitive::Box,{20,10,5},&error)&&dependency.addPrimitive(Primitive::Box,{20,10,1},&error),"S55 dependent fixture");
+    const auto base=dependency.parts()[0],other=dependency.parts()[1];
+    check(dependency.addLinkedBooleanBody(BooleanOp::Common,base.id,other.id,&error),"S55 dependent common");
+    const auto result=dependency.parts().last();FaceReference baseBottom;int faceNumber=0;
+    for(TopExp_Explorer ex(base.shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++faceNumber;BRepAdaptor_Surface surf(TopoDS::Face(ex.Current()),true);
+        if(surf.GetType()==GeomAbs_Plane&&std::abs(surf.Plane().Axis().Direction().Z())>.99&&std::abs(surf.Plane().Location().Z())<1e-6)baseBottom={base.id,base.geometryToken,faceNumber};
+    }
+    req.sections={baseBottom};req.targetId=base.id;req.targetToken=base.geometryToken;req.z=2;
+    const auto blockedRevision=dependency.documentRevisionSerial();
+    check(!dependency.buildProfileSolid54(req,&output,&error)&&!dependency.commitProfileSolid54(req,blockedRevision,&error)&&dependency.documentRevisionSerial()==blockedRevision&&dependency.find(base.id)->geometryToken==base.geometryToken&&dependency.find(result.id)->geometryToken==result.geometryToken,"S55 dependent failure rolls back preview and commit");
+    req.z=.5;
+    check(dependency.commitProfileSolid54(req,blockedRevision,&error)&&dependency.linkedBooleanCurrent(result.id)&&std::abs(volume(dependency.find(result.id)->shape)-100)<1e-4,"S55 successful dependent rebuild");
+    SceneDocument guarded;check(guarded.addParametricRectangularExtrusion(20,10,5,&error),"S55 parametric fixture");
+    check(!guarded.canReplaceProfileTarget55(guarded.parts().first().id,&error),"S55 history protected");
+    const auto id=guarded.parts().first().id;
+    check(guarded.setDesignConfigurations(id,{{"Wide",{{"width","40 mm"}}}},&error),"S55 named catalog variant");
+    check(guarded.saveAs(tmp.filePath("catalog.cadscene"),&error),"S55 catalog saved");
+    SceneDocument variant;check(variant.load(tmp.filePath("catalog.cadscene"),&error)&&variant.applyDesignConfiguration(id,"Wide",&error),"S55 detached configuration");
+    check(variant.find(id)->activeDesignConfiguration=="Wide"&&std::abs(volume(variant.find(id)->shape)-2000)<1e-4&&std::abs(volume(guarded.find(id)->shape)-1000)<1e-4,"S55 detached variant preserves source");
+    // Circular section with an actual inner loop; different radii at each end.
+    auto circle=[](const gp_Pnt& p,const gp_Dir& normal,double radius){
+        return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(p,normal,gp_Dir(1,0,0)),radius)).Edge()).Wire();
+    };
+    auto annular=[&](double z,double outer,double inner){
+        BRepBuilderAPI_MakeFace make(circle(gp_Pnt(0,0,z),gp_Dir(0,0,1),outer));
+        auto hole=circle(gp_Pnt(0,0,z),gp_Dir(0,0,1),inner);hole.Reverse();make.Add(hole);return make.Face();
+    };
+    SceneDocument hollow;check(hollow.addSurfaceBody("Start",annular(0,10,4),&error)&&hollow.addSurfaceBody("End",annular(30,8,3),&error),"S55 hollow sections");
+    req={};req.operation=ProfileOperation54::Loft;for(const auto& part:hollow.parts())req.sections.append({part.id,part.geometryToken,1});
+    const double expected=10*std::acos(-1.0)*(100+80+64-16-12-9);
+    check(hollow.buildProfileSolid54(req,&output,&error)&&std::abs(volume(output)-expected)<1e-3,"S55 hollow frustum volume");
+    SceneDocument ring;
+    check(ring.addSurfaceBody("Profile",BRepBuilderAPI_MakeFace(circle(gp_Pnt(20,0,0),gp_Dir(0,1,0),2)).Face(),&error)&&ring.addSurfaceBody("Path",BRepBuilderAPI_MakeFace(circle(gp_Pnt(0,0,0),gp_Dir(0,0,1),20)).Face(),&error),"S55 closed ring fixtures");
+    const auto profile=ring.parts()[0],path=ring.parts()[1];req={};req.operation=ProfileOperation54::Sweep;req.sections={{profile.id,profile.geometryToken,1}};req.path={{path.id,path.geometryToken,1}};
+    check(!ring.buildProfileSolid54(req,&output,&error),"S55 closure opt in required");req.allowClosedPath=true;
+    check(ring.buildProfileSolid54(req,&output,&error)&&std::abs(volume(output)-160*std::acos(-1.0)*std::acos(-1.0))<1e-3,"S55 closed ring sweep");
+}
+
+void engineering60(){
+    using namespace cad;QString error,report;TopoDS_Shape output;auto volume=[](const TopoDS_Shape& shape){GProp_GProps p;BRepGProp::VolumeProperties(shape,p);return p.Mass();};
+    SceneDocument d;check(d.addPrimitive(Primitive::Box,{40,30,10},&error),"S60 drilling fixture");const auto part=d.parts().first();FaceReference top;int index=0;
+    for(TopExp_Explorer it(part.shape,TopAbs_FACE);it.More();it.Next()){++index;BRepAdaptor_Surface surf(TopoDS::Face(it.Current()),true);if(surf.GetType()==GeomAbs_Plane&&std::abs(surf.Plane().Axis().Direction().Z())>.99&&std::abs(surf.Plane().Location().Z()-10)<1e-6)top={part.id,part.geometryToken,index};}
+    check(!top.partId.isEmpty(),"S60 top reference");QVector<QVector<double>> vertices;check(d.planarFaceOutline60(top,&vertices,&error)&&vertices.size()==4,"S60 face outline");
+    ProfileSolidRequest54 request;request.sections={top};request.z=5;auto recipe=profile60::encode(request);ProfileSolidRequest54 restored;check(profile60::decode(recipe,&restored,&error)&&restored.sections.first().partId==part.id&&restored.z==5&&d.buildProfileSolid54(restored,&output,&error),"S60 recipe round trip");recipe.insert("operation",99);check(!profile60::decode(recipe,&restored,&error),"S60 invalid recipe");
+    const auto rev=d.documentRevisionSerial();const QVector<QVector<double>> centers={{10,10,10},{25,20,10}};check(!d.buildFaceHoleBatch60(top,{{1,1,10}},4,5,false,1,&output,&error),"S60 edge clearance rejects");check(!d.buildFaceHoleBatch60(top,{{10,10,10},{12,10,10}},4,5,false,1,&output,&error),"S60 overlap rejects");check(d.buildFaceHoleBatch60(top,centers,4,5,false,1,&output,&error)&&std::abs(volume(output)-(12000-40*std::acos(-1.)))<1e-3,"S60 blind batch volume");check(!d.commitFaceHoleBatch60(top,centers,4,5,false,1,rev+1,&error),"S60 stale review");check(d.commitFaceHoleBatch60(top,centers,4,5,false,1,rev,&error)&&d.parts().size()==1&&d.undo(),"S60 drilling atomic commit undo");
+    check(!d.reviewExplicitPattern60(part.id,{{1,0,0}},true,&report,&error)&&d.parts().size()==1,"S60 interference rollback");check(d.reviewExplicitPattern60(part.id,{{50,0,0},{0,40,0}},true,&report,&error)&&d.parts().size()==3&&d.undo()&&d.parts().size()==1,"S60 irregular translation batch");
+    auto rectangle=[](double x,double y,double w,double h){SketchModel m;QStringList ids;const QVector<QVector<double>> coords={{x,y},{x+w,y},{x+w,y+h},{x,y+h}};for(int i=0;i<4;++i){auto id=QString("P%1").arg(i);ids<<id;m.points.append({id,coords[i][0],coords[i][1]});SketchConstraint c;c.type=SketchConstraintType::FixedPoint;c.pointA=id;c.fixedX=coords[i][0];c.fixedY=coords[i][1];m.constraints.append(c);}for(int i=0;i<4;++i)m.segments.append({QString("E%1").arg(i),ids[i],ids[(i+1)%4]});return m;};
+    QVector<SketchModel> loops={rectangle(0,0,40,30),rectangle(5,5,5,5),rectangle(20,10,10,10)};QStringList ids={"P0","P1","P2","P3"};QVector<QStringList> boundaries={ids,ids,ids};SketchPlane plane{};
+    check(d.buildMultiLoopSketch60(loops,boundaries,10,plane,&output,&error)&&std::abs(volume(output)-10750)<1e-3,"S60 two sketch cutouts");loops[2]=rectangle(3,3,5,5);check(!d.buildMultiLoopSketch60(loops,boundaries,10,plane,&output,&error),"S60 crossing sketch cutouts rejected");
+    auto circle=[](double x,double z,double r){return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(x,0,z),gp_Dir(0,0,1)),r)).Edge()).Wire();};
+    auto section=[&](double z){BRepBuilderAPI_MakeFace face(circle(0,z,15));auto a=circle(-5,z,2),b=circle(5,z,2);a.Reverse();b.Reverse();face.Add(a);face.Add(b);return face.Face();};
+    SceneDocument loft;check(loft.addSurfaceBody("First",section(0),&error)&&loft.addSurfaceBody("Second",section(20),&error),"S60 two-bore loft fixture");request={};request.operation=ProfileOperation54::Loft;for(const auto& q:loft.parts())request.sections.append({q.id,q.geometryToken,1});check(!loft.buildProfileSolid54(request,&output,&error),"S60 explicit correspondence required");request.innerLoopOrder={{1,1},{1,2}};check(!loft.buildProfileSolid54(request,&output,&error),"S60 duplicate correspondence rejects");request.innerLoopOrder={{1,2},{1,2}};check(loft.buildProfileSolid54(request,&output,&error)&&std::abs(volume(output)-20*217*std::acos(-1.))<1e-3,"S60 two-bore loft volume");
+}
+
+void profileHistory61(){
+    using namespace cad;QString error;TopoDS_Shape output;
+    auto volume=[](const TopoDS_Shape& shape){GProp_GProps g;BRepGProp::VolumeProperties(shape,g);return g.Mass();};
+    SceneDocument d;check(d.addParametricRectangularExtrusion(20,10,5,&error),"S61 source fixture");
+    const auto source=d.parts().first();FaceReference bottom;int index=0;
+    for(TopExp_Explorer ex(source.shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++index;BRepAdaptor_Surface surf(TopoDS::Face(ex.Current()),true);
+        if(surf.GetType()==GeomAbs_Plane&&std::abs(surf.Plane().Axis().Direction().Z())>.99&&std::abs(surf.Plane().Location().Z())<1e-6)bottom={source.id,source.geometryToken,index};
+    }
+    check(!bottom.partId.isEmpty(),"S61 planar source");
+    ProfileSolidRequest54 request;request.sections={bottom};request.z=-2;
+    check(d.commitProfileSolid54(request,d.documentRevisionSerial(),&error,true),"S61 tracked creation");
+    const auto result=d.parts().last();check(d.trackedProfileCurrent61(result.id,&error)&&std::abs(volume(result.shape)-400)<1e-4,"S61 identity and volume");
+    QStringList impact;check(d.linkedBodyImpact(source.id,&impact,&error)&&impact.contains(result.id),"S61 real graph impact");
+    check(!d.erase(source.id,&error),"S61 protected source deletion");
+    const auto revision=d.documentRevisionSerial();request.z=-3;
+    check(d.reviewTrackedProfile61(result.id,request,revision,false,&output,&error)&&std::abs(volume(output)-600)<1e-4&&d.documentRevisionSerial()==revision,"S61 detached preview");
+    check(!d.reviewTrackedProfile61(result.id,request,revision+1,true,nullptr,&error),"S61 stale approval rejected");
+    check(d.reviewTrackedProfile61(result.id,request,revision,true,nullptr,&error)&&std::abs(volume(d.find(result.id)->shape)-600)<1e-4,"S61 same body editable result");
+    check(d.undo()&&d.find(result.id)->geometryToken==result.geometryToken&&d.redo(),"S61 undo redo");
+    const auto beforeDepth=d.find(result.id)->geometryToken;
+    check(d.setNamedParameter(source.id,"depth",8,&error)&&d.trackedProfileCurrent61(result.id,&error)&&d.find(result.id)->geometryToken!=beforeDepth&&std::abs(volume(d.find(result.id)->shape)-600)<1e-4,"S61 unchanged face recovered and dependent rebuilt");
+    const auto blocked=d.documentRevisionSerial();const auto token=d.find(source.id)->geometryToken;
+    check(!d.setNamedParameter(source.id,"width",25,&error)&&d.documentRevisionSerial()==blocked&&d.find(source.id)->geometryToken==token,"S61 changed face rolls back upstream edit");
+    ProfileSolidRequest54 saved;QString outputToken;check(profile61::decode(d.find(result.id)->profileFeature61,result.id,&outputToken,&saved,&error),"S61 persisted definition read");
+    saved.sections={{result.id,d.find(result.id)->geometryToken,1}};
+    check(!d.reviewTrackedProfile61(result.id,saved,blocked,true,nullptr,&error)&&d.documentRevisionSerial()==blocked,"S61 self dependency rejected");
+    QTemporaryDir tmp;check(tmp.isValid()&&d.saveAs(tmp.filePath("tracked.cadscene"),&error),"S61 save verified geometry");
+    SceneDocument reopened;check(reopened.load(tmp.filePath("tracked.cadscene"),&error)&&reopened.trackedProfileCurrent61(result.id,&error),"S61 reopen tracked geometry");
+    QFile file(tmp.filePath("tracked.cadscene"));check(file.open(QIODevice::ReadOnly),"S61 read serialized fixture");auto root=QJsonDocument::fromJson(file.readAll()).object();file.close();auto parts=root.value("parts").toArray();auto corrupt=parts[1].toObject();auto record=corrupt.value("profile_feature_61").toObject();record.insert("owner",source.id);corrupt.insert("profile_feature_61",record);parts[1]=corrupt;root.insert("parts",parts);
+    QFile bad(tmp.filePath("corrupt.cadscene"));check(bad.open(QIODevice::WriteOnly),"S61 write corruption fixture");bad.write(QJsonDocument(root).toJson());bad.close();
+    check(!reopened.load(bad.fileName(),&error)&&reopened.trackedProfileCurrent61(result.id,&error),"S61 corrupted owner rejected transactionally");
+    check(reopened.detachTrackedProfile61(result.id,reopened.documentRevisionSerial(),&error)&&reopened.find(result.id)->profileFeature61.isEmpty()&&reopened.setNamedParameter(source.id,"width",25,&error),"S61 detach releases source constraint");
+}
+
+void externalRevision62(){
+    using namespace cad;QString error,report;QTemporaryDir tmp;check(tmp.isValid(),"S62 fixture directory");
+    auto pack=[&](double width,const QString& version,const QString& author=QStringLiteral("Workshop")){
+        SceneDocument source;check(source.addParametricRectangularExtrusion(width,10,5,&error),"S62 source fixture");
+        const auto path=tmp.filePath(QUuid::createUuid().toString(QUuid::WithoutBraces)+".cadscene");
+        check(source.saveAs(path,&error),"S62 save source");QByteArray scene,bytes;
+        check(package53::readBounded(path,package53::MaxPayload,&scene,&error)&&package53::encode({{"Mount",author,version,"Shared for testing"},scene},&bytes,&error),"S62 encode package");return bytes;
+    };
+    const auto original=pack(20,"1"),next=pack(25,"2"),wide=pack(50,"3"),narrow=pack(18,"4"),wrong=pack(20,"1","Other"),conflict=pack(25,"1");
+    SceneDocument d;auto insert=[&](const QByteArray& bytes,double x,bool commit){return d.reviewExternalComponentInsert62(bytes,x,0,0,0,d.documentRevisionSerial(),commit,&report,&error);};
+    const auto emptyRev=d.documentRevisionSerial();check(insert(original,0,false)&&d.parts().isEmpty()&&d.documentRevisionSerial()==emptyRev,"S62 detached insert review");
+    check(insert(original,0,true)&&insert(original,35,true)&&d.parts().size()==2,"S62 two bound instances");
+    const auto a=d.parts().first(),b=d.parts().last();check(a.componentDefinitionId==b.componentDefinitionId&&a.occurrenceId!=b.occurrenceId,"S62 shared definition independent identities");
+    const auto rev=d.documentRevisionSerial();check(!insert(original,0,true)&&!insert(next,70,true)&&d.documentRevisionSerial()==rev,"S62 insertion overlap and wrong revision rejected");
+    check(!d.duplicate(a.id,100,0,0,&error),"S62 legacy duplication guarded");
+    auto update=[&](const QByteArray& before,const QByteArray& after,bool commit){return d.reviewExternalComponentUpdate62(a.id,before,after,d.documentRevisionSerial(),commit,&report,&error);};
+    check(!update(wrong,next,true)&&!update(original,conflict,true)&&!update(original,wide,true)&&d.documentRevisionSerial()==rev,"S62 family conflict and overlap rollback");
+    check(d.translate(b.id,5,0,0,&error),"S62 instance moved independently");
+    const auto moved=d.documentRevisionSerial();check(update(original,next,false)&&d.documentRevisionSerial()==moved&&d.find(a.id)->geometryToken==a.geometryToken,"S62 detached revision review");
+    check(!d.reviewExternalComponentUpdate62(a.id,original,next,moved+1,true,&report,&error),"S62 stale approval rejected");
+    check(update(original,next,true)&&d.find(a.id)->occurrenceId==a.occurrenceId&&d.find(b.id)->placementX==40&&d.find(a.id)->externalComponent62.value("version").toString()=="2","S62 all occurrences adopted atomically");
+    GProp_GProps props;BRepGProp::VolumeProperties(d.find(b.id)->shape,props);check(std::abs(props.Mass()-1250)<1e-4,"S62 revised solid volume");
+    check(d.undo()&&d.find(a.id)->externalComponent62.value("version").toString()=="1"&&d.redo(),"S62 revision undo redo");
+    const auto path=tmp.filePath("bound.cadscene");check(d.saveAs(path,&error),"S62 persisted binding save");SceneDocument reopened;check(reopened.load(path,&error)&&reopened.find(b.id)->externalComponent62==d.find(b.id)->externalComponent62,"S62 persisted binding reopen");
+    QFile file(path);check(file.open(QIODevice::ReadOnly),"S62 read persisted binding");auto root=QJsonDocument::fromJson(file.readAll()).object();file.close();auto parts=root.value("parts").toArray();auto item=parts[1].toObject();item.remove("external_component_62");parts[1]=item;root.insert("parts",parts);
+    QFile corrupt(tmp.filePath("mixed.cadscene"));check(corrupt.open(QIODevice::WriteOnly),"S62 corrupt fixture");corrupt.write(QJsonDocument(root).toJson());corrupt.close();check(!reopened.load(corrupt.fileName(),&error)&&reopened.parts().size()==2,"S62 mixed binding rejected transactionally");
+    check(reopened.scale(a.id,1.1,&error),"S62 local divergence fixture");const auto diverged=reopened.documentRevisionSerial();
+    check(!reopened.reviewExternalComponentUpdate62(a.id,next,narrow,diverged,true,&report,&error)&&error.contains("diverged")&&reopened.documentRevisionSerial()==diverged,"S62 local divergence rejected");
+    check(reopened.undo(),"S62 restore original local solid");
+    check(reopened.detachExternalComponentFamily62(a.id,reopened.documentRevisionSerial(),&error)&&reopened.find(a.id)->externalComponent62.isEmpty()&&reopened.find(b.id)->externalComponent62.isEmpty(),"S62 detach whole family");
+}
+
 void run(){
+    externalRevision62();
+    profileHistory61();
+    engineering60();
+    profileClosure55();
+    profileSolids54();
+    modelReuse53();
+    foundations49();
+    gapClosure48();
+    assemblyComposition47();
     structuralMembers41();
+    indexedConveyor46();
     wholeTreePlacement36();
     industrialLinearStage36();
     sampledAssemblyInterference36();

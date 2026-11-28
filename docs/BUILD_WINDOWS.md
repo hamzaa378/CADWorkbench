@@ -1,3 +1,5 @@
+> Sprint 62 is source-only; next native gate is Sprint 65. Preserve the verified Sprint 51 HF2 build and do not use its build directory for this candidate. The instructions below are for a later, separately authorized fresh build.
+
 # Windows build from source
 
 ## Prerequisites
@@ -39,7 +41,7 @@ The manifest installs dependencies for x64-windows. First build may require subs
 
 ## C. Verify and launch
 
-The script verifies flat-package integrity and original HF1 provenance, runs CMake configure/build, checks exactly 130 registered tests and runs CTest with failure output. It writes `build/verification/` with logs and `gate.json` and creates the executable `build/Release/CADWorkbench.exe`. The default is serial build to reduce concurrent dependency-copy errors; `-Jobs 4` is optional. A failure stops execution and does not create a PASS gate. An existing build directory is refused; use a new `-BuildRoot` outside the repository rather than deleting a prior verified build.
+The script verifies current candidate integrity and historical manifest provenance, runs CMake configure/build, checks exactly 130 registered tests and runs CTest with failure output. It writes `build/verification/` with logs and `gate.json` and creates the executable `build/Release/CADWorkbench.exe`. The default is serial build to reduce concurrent dependency-copy errors; `-Jobs 4` is optional. A failure stops execution and does not create a PASS gate. An existing build directory is refused; use a new `-BuildRoot` outside the repository rather than deleting a prior verified build.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\LAUNCH_WINDOWS.ps1

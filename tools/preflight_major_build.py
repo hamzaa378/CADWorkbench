@@ -37,6 +37,20 @@ def check_native_direct_includes(root: Path) -> list[str]:
 
 def check(root: Path) -> list[str]:
     errors=check_native_direct_includes(root)
+    drill = root/'src/core/DrillPath48.h'
+    if not drill.is_file():
+        errors.append('Missing drilling planner header')
+    else:
+        # Qt defines emit as an empty macro. Standalone C++ tests lack it.
+        if re.search(r'\bemit\b', drill.read_text(encoding='utf-8')):
+            errors.append('MSVC C2513 risk: drilling planner uses Qt reserved emit token')
+    motion_path = root/'src/core/IndustrialLinearStage36.cpp'
+    motion = motion_path.read_text(encoding='utf-8') if motion_path.is_file() else ''
+    declaration = re.search(r'bool motionRigidScope47\([^;{}]+\);', motion)
+    definition = re.search(r'bool motionRigidScope47\([^;{}]+\)\s*\{', motion)
+    first_call = motion.find('motionRigidScope47(staged')
+    if motion_path.is_file() and (not declaration or not definition or not (declaration.start() < first_call < definition.start()) or 'nullptr' not in declaration.group() or 'nullptr' in definition.group()):
+        errors.append('MSVC C3861 risk: motionRigidScope47 must be declared before calls, with default argument only on declaration')
     native = root/'tests/associative_features_v159_tests.cpp'
     if not native.is_file():
         return [f'Missing native regression source: {native}']

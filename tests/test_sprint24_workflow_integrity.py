@@ -54,7 +54,9 @@ class Sprint24SourceContracts(unittest.TestCase):
 
     def test_previous_ui_source_untouched_and_no_gui_automation(self):
         ui=ROOT/'src'/'ui'
-        self.assertEqual(13,len(list(ui.rglob('*.cpp')))+len(list(ui.rglob('*.h'))))
+        # S49 separates new tools from the large historical MainWindow translation unit.
+        self.assertTrue((ui/'EngineeringFoundations49.cpp').is_file())
+        self.assertEqual(14,len(list(ui.rglob('*.cpp')))+len(list(ui.rglob('*.h'))))
         self.assertFalse((ROOT/'automation').exists())
         self.assertFalse((ROOT/'RUN_SPRINT18_ENGINEERING_WINDOWS.ps1').exists())
 

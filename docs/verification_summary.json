@@ -180,5 +180,279 @@
     "formal_total": 60
   },
   "release_scope": "source checkpoint; no fresh native build in this packaging session; no formal engineering certification",
-  "packaging_note": "Flat repository layout; source_manifest_sha256 identifies the historical HF1 native gate, not the newly generated root manifest. Original manifest and three replaced repository metadata files are archived in docs/hf1_original_metadata. No C++ or CMake source change."
+  "packaging_note": "Flat repository layout; source_manifest_sha256 identifies the historical HF1 native gate, not the newly generated root manifest. Original manifest and three replaced repository metadata files are archived in docs/hf1_original_metadata. No C++ or CMake source change.",
+  "s45_candidate_history": {
+    "sprint": 45,
+    "native_build": "NOT_RUN",
+    "native_ctest": "NOT_RUN",
+    "gui_acceptance": "NOT_RUN",
+    "formal_acceptance": "NOT_RUN",
+    "historical_gate_not_applicable_to_candidate": true,
+    "portable_registry": 100,
+    "focused_portable_passes": 7,
+    "new_suite_compilers": [
+      "g++",
+      "clang++"
+    ],
+    "independent_kernel_solids": [
+      14,
+      17
+    ],
+    "maximum_overlap_mm3": 0,
+    "step_roundtrip_solids": 14,
+    "python_tests": {
+      "run": 1191,
+      "passed": 1188,
+      "skipped": 3
+    }
+  },
+  "candidate": {
+    "sprint": 46,
+    "native_build": "NOT_RUN",
+    "native_ctest": "NOT_RUN",
+    "gui_acceptance": "NOT_RUN",
+    "formal_acceptance": "NOT_RUN",
+    "historical_gate_not_applicable_to_candidate": true,
+    "portable_registry": 101,
+    "focused_portable_passes": 4,
+    "new_suite_compilers": [
+      "g++",
+      "clang++"
+    ],
+    "randomized_layouts_per_new_suite": 1200,
+    "independent_kernel_solids": [
+      22,
+      25
+    ],
+    "sampled_poses_per_configuration": 3,
+    "maximum_overlap_mm3": 0,
+    "step_roundtrip_solids": 22,
+    "python_tests": {
+      "run": 1195,
+      "passed": 1192,
+      "skipped": 3
+    },
+    "native_registration_count": 130,
+    "new_native_subcase": "indexedConveyor46, unrun"
+  },
+  "s47_candidate": {
+    "native_build": "NOT_RUN",
+    "ui_acceptance": "NOT_RUN",
+    "formal_approved": 0,
+    "portable_suites_registered": 102,
+    "focused_portable_executables_passed": 5,
+    "new_suite_compilers": [
+      "g++",
+      "clang++"
+    ],
+    "new_suite_assertions_per_run": 16023,
+    "randomized_valid_schedules_and_transforms_per_run": 2000,
+    "python_tests": {
+      "run": 1199,
+      "passed": 1196,
+      "skipped": 3
+    },
+    "native_registration_count": 130,
+    "new_native_subcase": "assemblyComposition47 (not run)",
+    "independent_kernel_reference": {
+      "basis": "previous S46 conveyor and S38 robot STEP geometry checked against actual C++ recipe metadata, independently transformed and audited with OCP",
+      "solids": 47,
+      "samples": [
+        {
+          "conveyor_mm": 0,
+          "robot_j1_deg": 0,
+          "candidate_pairs": 75,
+          "max_overlap_mm3": 0
+        },
+        {
+          "conveyor_mm": 300,
+          "robot_j1_deg": 15,
+          "candidate_pairs": 90,
+          "max_overlap_mm3": 0
+        },
+        {
+          "conveyor_mm": 600,
+          "robot_j1_deg": 30,
+          "candidate_pairs": 97,
+          "max_overlap_mm3": 0
+        }
+      ],
+      "step_roundtrip_solids": 47,
+      "continuous_collision_certified": false
+    }
+  },
+  "s48_candidate": {
+    "native_build": "NOT_RUN",
+    "ui_acceptance": "NOT_RUN",
+    "formal_approved": 0,
+    "portable_suites_registered": 103,
+    "focused_portable_executables_passed": 6,
+    "new_suite_compilers": [
+      "g++",
+      "clang++"
+    ],
+    "new_suite_assertions_per_run": 16133,
+    "randomized_valid_drilling_plans_per_run": 1000,
+    "python_tests": {
+      "run": 1204,
+      "passed": 1201,
+      "skipped": 3
+    },
+    "native_registration_count": 130,
+    "new_native_subcase": "gapClosure48 (not run)",
+    "independent_kernel_reference": "NOT_RUN in S48"
+  },
+  "s49_candidate": {
+    "native_build": "NOT_RUN",
+    "ui_acceptance": "NOT_RUN",
+    "formal_approved": 0,
+    "portable_suites_registered": 104,
+    "focused_portable_suites_per_compiler": 4,
+    "compilers": [
+      "g++",
+      "clang++"
+    ],
+    "new_assertions_per_compiler": 10348,
+    "randomized_motion_cases_per_compiler": 1000,
+    "valid_configuration_sweep_trials_per_compiler": 98,
+    "randomized_facing_cases_per_compiler": 1000,
+    "python_tests": {
+      "run": 1209,
+      "passed": 1206,
+      "skipped": 3
+    },
+    "native_registration_count": 130,
+    "native_subcases": [
+      "foundations49 drawing repair/rollback/undo/reopen (not run)",
+      "absolute anchor regression in assemblyComposition47 (not run)"
+    ],
+    "independent_new_kernel_geometry": "NOT_RUN"
+  },
+  "current_verified_checkpoint": {
+    "name": "S51 HF2",
+    "executable_sha256": "04d194dafb4b91e76865b8ffc622beea9684c8c335f085f7f943827a02cb9ea2",
+    "source_manifest_sha256": "ff767134d41780a11f6f00df7f3241037b0278b43a6abffd878afb4ad41cada0",
+    "native_ctests": {
+      "passed": 130,
+      "total": 130
+    },
+    "delta_ui": {
+      "passed": 14,
+      "total": 14
+    },
+    "basis": "previous conversation supplied verification evidence; not rerun in S53"
+  },
+  "s53_candidate": {
+    "native_build": "NOT_RUN",
+    "native_ctest": "NOT_RUN",
+    "delta_ui": "NOT_RUN",
+    "focused_python_tests": 6,
+    "pytest_tests_directory": {
+      "passed": 442,
+      "skipped": 3,
+      "subtests_passed": 206
+    },
+    "independent_ocp_reference_solids": 4,
+    "legacy_commands_removed": 0
+  },
+  "s54_candidate": {
+    "native_build": "NOT_RUN",
+    "native_ctest": "NOT_RUN",
+    "delta_ui": "NOT_RUN",
+    "focused_python_tests": 11,
+    "pytest_tests_directory": {
+      "passed": 447,
+      "skipped": 3,
+      "subtests_passed": 212
+    },
+    "independent_ocp_reference_solids": 11,
+    "native_registrations": 130,
+    "legacy_commands_removed": 0
+  },
+  "s55_candidate": {
+    "native_build": "NOT_RUN",
+    "native_ctest": "NOT_RUN",
+    "delta_ui": "NOT_RUN",
+    "focused_python_tests": 16,
+    "independent_ocp_reference_solids": 9,
+    "native_registrations": 130,
+    "legacy_commands_removed": 0,
+    "closure_scope": "U01-U04/U13 extended, U10 remains partial",
+    "python_unittest": {
+      "run": 1243,
+      "passed": 1240,
+      "skipped": 3
+    },
+    "pytest_tests_directory": {
+      "passed": 452,
+      "skipped": 3,
+      "subtests_passed": 212
+    },
+    "static_source_audit": "PASS"
+  },
+  "s60": {
+    "status": "SOURCE_CANDIDATE_NATIVE_PENDING",
+    "protected": "S51 HF2",
+    "milestones": [
+      56,
+      57,
+      58,
+      59,
+      60
+    ],
+    "portable_assertions_per_compiler": 51518,
+    "compilers": [
+      "GCC",
+      "Clang"
+    ],
+    "python_passed": 1244,
+    "python_skipped": 3,
+    "independent_kernel_reference_cases": 6,
+    "native_ctest_registrations": 130,
+    "portable_registrations": 107,
+    "legacy_removed": 0,
+    "native_build": "NOT_RUN",
+    "delta_ui": "NOT_RUN"
+  },
+  "s61": {
+    "status": "SOURCE_CANDIDATE_NATIVE_PENDING",
+    "protected": "S51 HF2",
+    "planned_native_build_sprint": 65,
+    "portable_assertions_per_compiler": 62007,
+    "focused_suites_per_compiler": 3,
+    "compilers": [
+      "GCC",
+      "Clang"
+    ],
+    "python_passed": 1248,
+    "python_skipped": 3,
+    "source_audit_files": 717,
+    "independent_kernel_reference_cases": 2,
+    "native_ctest_registrations": 130,
+    "portable_registrations": 108,
+    "legacy_removed": 0,
+    "native_build": "NOT_RUN",
+    "delta_ui": "NOT_RUN"
+  },
+  "s62": {
+    "status": "SOURCE_CANDIDATE_NATIVE_PENDING",
+    "protected": "S51 HF2",
+    "planned_native_build_sprint": 65,
+    "new_portable_assertions_per_compiler": 12995,
+    "total_focused_assertions_per_compiler": 75002,
+    "focused_suites_per_compiler": 2,
+    "compilers": [
+      "GCC",
+      "Clang"
+    ],
+    "python_passed": 1253,
+    "python_skipped": 3,
+    "source_audit_files": 721,
+    "independent_kernel_reference_cases": 5,
+    "native_ctest_registrations": 130,
+    "portable_registrations": 109,
+    "legacy_removed": 0,
+    "native_build": "NOT_RUN",
+    "delta_ui": "NOT_RUN"
+  }
 }

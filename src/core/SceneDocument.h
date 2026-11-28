@@ -30,6 +30,7 @@ namespace shaft35 { struct Dimensions; }
 namespace cartesian37 { struct Dimensions; }
 namespace robot38 { struct Dimensions; }
 namespace bridge40 { struct Dimensions; }
+namespace conveyor46 { struct Input; }
 namespace stage36 { struct Dimensions; struct RecipeInfo; }
 
 struct DrawingNoteAnnotation {
@@ -429,6 +430,9 @@ struct Part {
         double depthMm=0.0, offsetMm=0.0;
     };
     QVector<AdditionalInPlaceSketchStage> extraInPlaceSketchStages;
+    // Opt-in v24 extension: reviewed, exact-reference profile definition.
+    QJsonObject profileFeature61;
+    QJsonObject externalComponent62;
 };
 
 enum class DrawingSourceState { NoSavedSheet, Current, Stale, MissingBodies };
@@ -655,6 +659,23 @@ struct EdgeReference {
     QString partId;
     QString geometryToken;
     int edgeIndex = 0; // 1-based TopExp edge traversal index within this geometryToken.
+};
+
+enum class ProfileOperation54 { Extrude, Loft, Revolve, Sweep };
+enum class ProfileResult54 { NewBody, Join, Cut, Intersect };
+struct ProfileSolidRequest54 {
+    ProfileOperation54 operation=ProfileOperation54::Extrude;
+    ProfileResult54 resultMode=ProfileResult54::NewBody;
+    QVector<FaceReference> sections;
+    QVector<EdgeReference> path;
+    double x=0,y=0,z=0,axisX=0,axisY=1,axisZ=0,degrees=360;
+    bool reverseFirstEdge=false;
+    QString targetId,targetToken;
+    // Opt-in direct result: existing free body identity is preserved. No live profile link.
+    bool replaceTarget=false;
+    bool allowClosedPath=false;
+    // Explicit 1-based inner wire permutation for each loft section.
+    QVector<QVector<int>> innerLoopOrder;
 };
 
 struct VertexReference {
@@ -1006,6 +1027,21 @@ public:
         bool commit,QString* report,bool* overlapping,QString* error=nullptr,int sampleCount=1);
     bool cartesianMachineRecipe37(const QString& selected,cartesian37::Dimensions* dimensions,QString* label,QString* revision,QString* error=nullptr) const;
     bool reviseCartesianMachine37(const QString& selected,const cartesian37::Dimensions& dimensions,const QString& revision,bool commit,QString* report,QString* error=nullptr);
+    // Import an independent frozen solid snapshot of a loaded design. Source
+    // definitions are remapped within each import; no external parametric link.
+    bool insertAssemblySnapshot47(const SceneDocument& source,const QString& group,
+        double dx,double dy,double dz,double yawDegrees,bool commit,QString* report,QString* error=nullptr);
+    // Retiming/ratio compilation produces persistent ordinary keyframes, NOT
+    // a live gear constraint. All scene track knots and midpoints are audited.
+    struct TrackTiming47 {QString joint;double start=0,scale=1;};
+    struct TrackRatio47 {QString leader,follower;double ratio=1;bool absolute=false;double leaderAnchor=0,followerAnchor=0;};
+    bool compileSceneMotion47(const QVector<TrackTiming47>& timings,const QVector<TrackRatio47>& ratios,
+        bool commit,QString* report,QString* error=nullptr);
+    bool reviewSceneMotionTime47(double seconds,bool commit,QString* report,QString* error=nullptr);
+    // Absolute relation graph target pose, without changing saved tracks.
+    bool reviewLinkedPose50(const QVector<TrackRatio47>& links,const QMap<QString,double>& roots,
+        bool commit,QString* report,QString* error=nullptr);
+    bool createConveyorMachine46(const conveyor46::Input&,bool commit,QString* report,QString* error=nullptr);
     bool createFrameMembers41(const QString& rows,bool commit,QString* report,QString* error=nullptr);
     bool frameStockDemand41(const QStringList& ids,QString* rows,QString* error=nullptr) const;
     bool createBridgeGantry40(const bridge40::Dimensions&,const QString&,QString*,QString* error=nullptr);
@@ -1027,6 +1063,32 @@ public:
                               bool commit,QString* report,QString* error=nullptr);
     bool addPrimitive(Primitive kind, const QVector<double>& dimensions, QString* error = nullptr);
     bool addSurfaceBody(const QString& name,const TopoDS_Shape& shape,QString* error = nullptr);
+    // Geometry-driven detached solid creation; source face tokens checked on preview and commit.
+    bool buildFaceSolid53(const QVector<FaceReference>& sections,bool loft,double dx,double dy,double dz,
+                          TopoDS_Shape* output,QString* error=nullptr,
+                          const QVector<QVector<int>>& innerLoopOrder={}) const;
+    bool commitFaceSolid53(const QVector<FaceReference>& sections,bool loft,double dx,double dy,double dz,
+                           quint64 reviewedRevision,QString* error=nullptr);
+
+    bool buildProfileSolid54(const ProfileSolidRequest54& request,TopoDS_Shape* output,QString* error=nullptr) const;
+    bool commitProfileSolid54(const ProfileSolidRequest54& request,quint64 reviewedRevision,QString* error=nullptr,bool trackDefinition=false);
+    bool trackedProfileCurrent61(const QString& id,QString* error=nullptr) const;
+    bool reviewTrackedProfile61(const QString& id,const ProfileSolidRequest54& request,quint64 reviewedRevision,bool commit,TopoDS_Shape* preview,QString* error=nullptr);
+    bool detachTrackedProfile61(const QString& id,quint64 reviewedRevision,QString* error=nullptr);
+    bool buildFaceHoleBatch60(const FaceReference& face,const QVector<QVector<double>>& centers,
+                              double diameter,double depth,bool throughAll,double ligament,
+                              TopoDS_Shape* output,QString* error=nullptr) const;
+    bool commitFaceHoleBatch60(const FaceReference& face,const QVector<QVector<double>>& centers,
+                              double diameter,double depth,bool throughAll,double ligament,
+                              quint64 reviewedRevision,QString* error=nullptr);
+    bool buildMultiLoopSketch60(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
+                                 double depth,const SketchPlane& plane,TopoDS_Shape* output,QString* error=nullptr) const;
+    bool commitMultiLoopSketch60(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
+                                 double depth,const SketchPlane& plane,quint64 reviewedRevision,QString* error=nullptr);
+    bool planarFaceOutline60(const FaceReference& face,QVector<QVector<double>>* output,QString* error=nullptr) const;
+    bool reviewExplicitPattern60(const QString& sourceId,const QVector<QVector<double>>& offsets,
+                                 bool commit,QString* report,QString* error=nullptr);
+    bool canReplaceProfileTarget55(const QString& targetId,QString* error=nullptr) const;
     bool thickenSurfaceBody(const QString& surfaceBodyId,double thicknessMm,QString* error = nullptr);
     bool stitchSurfaceBodies(const QStringList& surfaceBodyIds,double toleranceMm,QString* error = nullptr);
     bool sewSurfaceBodies(const QStringList& surfaceBodyIds,double toleranceMm,QString* error = nullptr);
@@ -1139,6 +1201,12 @@ public:
     bool setFreeOccurrenceOrientation(const QString& bodyId,double rollDegrees,double pitchDegrees,
                                       double yawDegrees,QString* error = nullptr);
     bool synchronizeComponentOccurrences(const QString& sourceBodyId,QString* error = nullptr);
+    bool reviewExternalComponentInsert62(const QByteArray& packageBytes,double x,double y,double z,double yaw,quint64 reviewedRevision,bool commit,QString* report,QString* error=nullptr);
+    bool reviewExternalComponentUpdate62(const QString& selectedId,const QByteArray& oldBytes,const QByteArray& newBytes,quint64 reviewedRevision,bool commit,QString* report,QString* error=nullptr);
+    bool detachExternalComponentFamily62(const QString& selectedId,quint64 reviewedRevision,QString* error=nullptr);
+    bool reviewComponentSynchronization48(const QString& sourceBodyId,bool commit,QString* report,QString* error=nullptr);
+    bool reviewDrawingRepair49(const QStringList& owners,bool commit,QString* report,QString* error=nullptr);
+    bool reviewDrawingRefresh48(const QStringList& owners,bool commit,QString* report,QString* error=nullptr);
     bool linearPatternComponentOccurrences(const QString& sourceBodyId,int instanceCount,
                                           double spacingX,double spacingY,double spacingZ,
                                           QString* error = nullptr);

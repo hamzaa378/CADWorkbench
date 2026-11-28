@@ -1,0 +1,41 @@
+{
+  "scope": "Independent OCP reference only; native application not executed",
+  "cases": [
+    {
+      "name": "two-bore loft 2 to 2",
+      "volume_mm3": 13634.5121165797,
+      "expected_mm3": 13634.5121165797,
+      "solid_count": 1
+    },
+    {
+      "name": "two-bore loft 2 to 3",
+      "volume_mm3": 13341.296802244651,
+      "expected_mm3": 13341.296802244653,
+      "solid_count": 1
+    },
+    {
+      "name": "two-bore loft 3 to 2",
+      "volume_mm3": 13341.296802244653,
+      "expected_mm3": 13341.296802244653,
+      "solid_count": 1
+    },
+    {
+      "name": "two blind holes 5",
+      "volume_mm3": 11874.33629385641,
+      "expected_mm3": 11874.336293856408,
+      "solid_count": 1
+    },
+    {
+      "name": "two blind holes 8",
+      "volume_mm3": 11798.938070170254,
+      "expected_mm3": 11798.938070170254,
+      "solid_count": 1
+    },
+    {
+      "name": "two rectangular sketch cutouts",
+      "volume_mm3": 10749.999999999998,
+      "expected_mm3": 10750,
+      "solid_count": 1
+    }
+  ]
+}

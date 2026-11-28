@@ -1,9 +1,14 @@
 #include "SceneDocument.h"
+#include "ExternalComponent62.h"
+#include <QTemporaryDir>
 #include "IndustrialLinearStage36.h"
 #include "CartesianMachine37.h"
 #include "IndustrialRobot38.h"
 #include "BridgeGantry40.h"
 #include "IndustrialDesign41.h"
+#include "ConveyorMachine46.h"
+#include "AssemblyComposition47.h"
+#include "MotionRelations49.h"
 #include <gp_Ax3.hxx>
 #include <gp_Ax1.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -32,9 +37,12 @@
 #include <Standard_Failure.hxx>
 #include <QRegularExpression>
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 namespace cad {
 namespace {
+// Forward declaration for the earlier industrial motion review callers.
+bool motionRigidScope47(const SceneDocument& doc, QString* error, const QStringList* explicitMoving = nullptr);
 double volume36(const TopoDS_Shape& s){if(s.IsNull())return 0;GProp_GProps p;BRepGProp::VolumeProperties(s,p);return p.Mass();}
 TopoDS_Shape tool36(const shaft35::Operation& o){
     using K=shaft35::Kind;const gp_Pnt p(o.at.x,o.at.y,o.at.z);
@@ -204,7 +212,7 @@ bool SceneDocument::createIndustrialLinearStage36(const stage36::Dimensions& dim
                 tracks.insert(child,{{0,0},{2,90},{4,0},{6,-90},{8,0}});
             }else if(!staged.addRigidJoint(parent,child,&issue))return fail(issue);
         }
-        if(!staged.setJointMotionKeyframesBatch(tracks,&issue))return fail(issue);
+        if(!staged.setJointMotionKeyframesBatch(tracks,&issue)||!motionRigidScope47(staged,&issue))return fail(issue);
         QSet<QString> scope;for(const auto& id:ids)scope.insert(id);
         QStringList evidence;int evaluated=0;
         for(double travel:{-plan.travel,0.0,plan.travel}){
@@ -451,7 +459,7 @@ bool SceneDocument::createCartesianMachine37(const cartesian37::Dimensions& d,co
         for(size_t i=1;i<plan.bodies.size();++i){const auto& o=plan.bodies[i];const auto& par=ids[static_cast<qsizetype>(o.parent)];const auto& child=ids[static_cast<qsizetype>(i)];
             if(o.slide){const auto a=cartesian37::axisVector(o.orientation);const double t=plan.travel[o.orientation];if(!staged.addPrismaticJoint(par,child,a.x,a.y,a.z,-t,t,&issue))return fail(issue);tracks.insert(child,{{0,0},{2,t},{4,0},{6,-t},{8,0}});}
             else if(!staged.addRigidJoint(par,child,&issue))return fail(issue);}
-        if(!staged.setJointMotionKeyframesBatch(tracks,&issue))return fail(issue);
+        if(!staged.setJointMotionKeyframesBatch(tracks,&issue)||!motionRigidScope47(staged,&issue))return fail(issue);
         QSet<QString> scope;for(const auto& id:ids)scope.insert(id);int pairs=0;
         // Check home and all eight Cartesian box corners. Not continuous clearance certification.
         for(int corner=-1;corner<8;++corner){SceneDocument sample;sample.parts_=staged.parts_;QMap<QString,double> q;
@@ -543,7 +551,7 @@ bool SceneDocument::createIndustrialRobot38(const robot38::Dimensions& d,const Q
         for(size_t i=1;i<plan.bodies.size();++i){const auto& o=plan.bodies[i];const auto& par=ids[static_cast<qsizetype>(o.parent)];const auto& child=ids[static_cast<qsizetype>(i)];
             if(o.joint>=0){const int j=o.joint;const auto a=plan.axes[j],p=plan.pivot[j];if(!staged.addRevoluteJoint(par,child,p.x,p.y,p.z,a.x,a.y,a.z,-plan.limit[j],plan.limit[j],&issue))return fail(issue);tracks.insert(child,{{0,0},{2,poses[1][j]},{4,0},{6,poses[2][j]},{8,0},{10,poses[3][j]},{12,0}});}
             else if(!staged.addRigidJoint(par,child,&issue))return fail(issue);}
-        if(!staged.setJointMotionKeyframesBatch(tracks,&issue))return fail(issue);
+        if(!staged.setJointMotionKeyframesBatch(tracks,&issue)||!motionRigidScope47(staged,&issue))return fail(issue);
         QSet<QString> scope;for(const auto& id:ids)scope.insert(id);int pairs=0;
         for(const auto& q:poses){SceneDocument sample;sample.parts_=staged.parts_;QMap<QString,double> target;for(int j=0;j<6;++j)target.insert(ids[static_cast<qsizetype>(plan.rotor[j])],q[j]);QString preview;
             if(!sample.reviewAssemblyPose34(ids.front(),target,true,&preview,&issue))return fail(issue);PairAudit36 audit;if(!audit36(sample.parts_,scope,&audit,&issue))return fail(issue);if(audit.overlaps)return fail("Robot reference pose overlap: "+summary36(audit));pairs+=audit.candidatePairs;}
@@ -732,4 +740,377 @@ bool SceneDocument::frameStockDemand41(const QStringList& ids,QString* rows,QStr
         *rows=result.join('\n');if(error)error->clear();return true;
     }catch(const Standard_Failure& e){return fail(QStringLiteral("Structural measurement error: %1").arg(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
 }
+namespace {
+TopoDS_Shape conveyorTool46(const conveyor46::Op& o){
+    using K=conveyor46::Kind;
+    if(o.kind==K::Box)return BRepPrimAPI_MakeBox(gp_Pnt(o.x,o.y,o.z),o.a,o.b,o.c).Shape();
+    auto cylinder=[&](double x){return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x,o.y,o.z),gp_Dir(0,1,0)),o.a,o.b).Shape();};
+    if(o.kind==K::CylinderY)return cylinder(o.x);
+    // Full cylinders overlap the rectangular strip by half a circle at each end.
+    auto strip=BRepPrimAPI_MakeBox(gp_Pnt(o.x,o.y,o.z-o.a),o.c,o.b,2*o.a).Shape();
+    BRepAlgoAPI_Fuse first(strip,cylinder(o.x));first.Build();if(!first.IsDone()||first.HasErrors())throw std::runtime_error("Capsule end fusion failed.");
+    BRepAlgoAPI_Fuse second(first.Shape(),cylinder(o.x+o.c));second.Build();if(!second.IsDone()||second.HasErrors())throw std::runtime_error("Capsule end fusion failed.");return second.Shape();
+}
+}
+// A reusable module is a frozen solid snapshot with independent identities.
+// The source is held by the caller after loading, so preview/commit use exactly
+// the same geometry even if the original file changes while the dialog is open.
+bool SceneDocument::insertAssemblySnapshot47(const SceneDocument& source,const QString& group,
+        double dx,double dy,double dz,double yawDegrees,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    const composition47::Placement pose{{dx,dy,dz},yawDegrees};
+    if(!report||!composition47::validPlacement(pose)||group!=group.trimmed()||
+       !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9 _-]{0,47}$").match(group).hasMatch())return fail("Provide a unique group name (1-48 letters/numbers/spaces/_/-), finite translation within 100000 mm and yaw within 360 degrees.");
+    if(source.parts_.isEmpty()||source.parts_.size()>500||parts_.size()+source.parts_.size()>2000)return fail("Snapshot body count is outside the supported source or destination limit.");
+    if(!source.liveRigidMates_.isEmpty()||!source.liveArticulatedJoints_.isEmpty())return fail("Saved live mate/closed-loop networks cannot yet be imported without losing their constraints. Use tree-jointed or fixed solid source designs.");
+    for(const auto& p:parts_)if(p.assemblyPath.compare(group,Qt::CaseInsensitive)==0||p.assemblyPath.startsWith(group+"/",Qt::CaseInsensitive))return fail("Destination group already exists. Choose a new module name.");
+    try{
+        std::vector<composition47::Body> bodies;
+        for(const auto& p:source.parts_){
+            if(p.isSurfaceBody||p.shape.IsNull())return fail("Snapshot insertion currently requires solid bodies: "+p.name);
+            if(p.assemblyJointType.isEmpty()!=p.assemblyJointParentBodyId.isEmpty()||(!p.assemblyJointType.isEmpty()&&p.assemblyJointType!="Rigid"&&p.assemblyJointType!="Revolute"&&p.assemblyJointType!="Prismatic"))return fail("Invalid source tree joint: "+p.name);
+            bodies.push_back({p.id.toStdString(),p.assemblyJointParentBodyId.toStdString(),p.componentDefinitionId.toStdString()});
+        }
+        composition47::Forest forest;std::string why;if(!composition47::forest(bodies,&forest,&why))return fail(QString::fromStdString(why));
+        SceneDocument staged;staged.parts_=parts_;QMap<QString,QString> ids,definitions;QSet<QString> scope;
+        auto newId=[](){return QUuid::createUuid().toString(QUuid::WithoutBraces);};
+        for(const auto& p:source.parts_)ids.insert(p.id,newId());
+        gp_Trsf transform;transform.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),yawDegrees*std::numbers::pi/180);transform.SetTranslationPart(gp_Vec(dx,dy,dz));
+        QString issue;int moving=0,tracks=0,frozen=0,drawings=0,recipes=0;
+        for(const auto& p:source.parts_){
+            const auto path=group+(p.assemblyPath.isEmpty()?QString():"/"+p.assemblyPath);
+            if(path.size()>200)return fail("Imported assembly path exceeds 200 characters: "+p.name);
+            const auto shape=BRepBuilderAPI_Transform(p.shape,transform,true).Shape();if(!validShape(shape,&issue))return fail(issue);
+            Bnd_Box bounds;BRepBndLib::Add(shape,bounds,false);if(bounds.IsVoid()||bounds.IsWhole())return fail("Invalid imported bounds: "+p.name);
+            Standard_Real xmin,ymin,zmin,xmax,ymax,zmax;bounds.Get(xmin,ymin,zmin,xmax,ymax,zmax);
+            if(!composition47::bounded({xmin,ymin,zmin})||!composition47::bounded({xmax,ymax,zmax}))return fail("Imported solid exceeds the supported world-coordinate bounds: "+p.name);
+            const double v=volume36(p.shape),w=volume36(shape);if(!std::isfinite(v)||!std::isfinite(w)||v<=0||std::abs(w-v)>std::max(1e-5,v*1e-8))return fail("Snapshot transform failed volume preservation: "+p.name);
+            Part q{ids.value(p.id),staged.uniqueName((group+" | "+p.name).left(108)),shape,p.visible,p.color};
+            q.materialName=p.materialName;q.materialDensityKgPerM3=p.materialDensityKgPerM3;q.materialEngineering=p.materialEngineering;
+            q.partNumber=p.partNumber;q.description=p.description;q.revision=p.revision;q.assemblyPath=path;q.procurementType=p.procurementType;q.supplier=p.supplier;q.supplierPartNumber=p.supplierPartNumber;
+            if(p.componentDefinitionId.isEmpty()){q.componentDefinitionId=newId();q.componentName=p.name.trimmed();}else{if(!definitions.contains(p.componentDefinitionId))definitions.insert(p.componentDefinitionId,newId());q.componentDefinitionId=definitions.value(p.componentDefinitionId);q.componentName=p.componentName;}
+            q.occurrenceId=newId();
+            const auto xyz=composition47::apply({p.placementX,p.placementY,p.placementZ},pose);if(!composition47::bounded(xyz))return fail("Imported placement exceeds supported range.");q.placementX=xyz.x;q.placementY=xyz.y;q.placementZ=xyz.z;
+            q.placementYawDegrees=std::remainder(p.placementYawDegrees+yawDegrees,360.);q.placementPitchDegrees=p.placementPitchDegrees;q.placementRollDegrees=p.placementRollDegrees;
+            q.assemblyJointType=p.assemblyJointType;q.assemblyJointParentBodyId=ids.value(p.assemblyJointParentBodyId);
+            if(!p.assemblyJointType.isEmpty()){
+                const auto origin=composition47::apply({p.jointOriginX,p.jointOriginY,p.jointOriginZ},pose);const auto axis=composition47::rotate({p.jointAxisX,p.jointAxisY,p.jointAxisZ},yawDegrees);
+                if(!composition47::bounded(origin)||!composition47::bounded(axis))return fail("Imported joint frame exceeds supported range.");
+                q.jointOriginX=origin.x;q.jointOriginY=origin.y;q.jointOriginZ=origin.z;q.jointAxisX=axis.x;q.jointAxisY=axis.y;q.jointAxisZ=axis.z;
+                q.jointAngleDegrees=p.jointAngleDegrees;q.jointMinimumDegrees=p.jointMinimumDegrees;q.jointMaximumDegrees=p.jointMaximumDegrees;q.jointTranslationMm=p.jointTranslationMm;q.jointMinimumMm=p.jointMinimumMm;q.jointMaximumMm=p.jointMaximumMm;q.jointMotionKeyframes=p.jointMotionKeyframes;
+                if(q.assemblyJointType!="Rigid")++moving;if(!q.jointMotionKeyframes.isEmpty())++tracks;
+            }
+            if(!p.profileFeature61.isEmpty()||p.hasParametricDefinition||p.hasShapeFeatureTree||p.hasInterleavedHistory||p.hasConstrainedPolygonDefinition||p.hasFoldedSheetMetalDefinition||p.hasLinkedBoolean||p.hasLinkedSketchExtrusion||p.hasInPlaceSketchFeature||!p.linkedFoldedFlatSourceId.isEmpty()||!p.featureInspectionNotes.isEmpty())++frozen;
+            if(p.hasDrawingSettings)++drawings;
+            if(!p.industrialStageRecipe36.isEmpty()||!p.cartesianMachineRecipe37.isEmpty()||!p.industrialRobotRecipe38.isEmpty()||!p.bridgeGantryRecipe40.isEmpty()||!p.frameMemberRecipe41.isEmpty())++recipes;
+            scope.insert(q.id);staged.parts_.append(std::move(q));
+        }
+        PairAudit36 audit;if(!audit36(staged.parts_,scope,&audit,&issue))return fail(issue);
+        if(audit.overlaps)return fail("Snapshot insertion rejected: "+summary36(audit));
+        const QString result=QStringLiteral("UNISSUED independent module '%1': %2 solids; %3 tree roots; %4 independent component definitions; %5 moving joints; %6 saved tracks.\n%7\nFrozen feature/linked bodies: %8; drawing owners not copied: %9; recipe/stock receipt owners not copied: %10. All imported IDs and geometry tokens are new; original project unchanged. No external design link or inherited manufacturing approval. Static current-pose interference only.")
+            .arg(group).arg(source.parts_.size()).arg(static_cast<qulonglong>(forest.roots)).arg(static_cast<qulonglong>(forest.definitions)).arg(moving).arg(tracks).arg(summary36(audit)).arg(frozen).arg(drawings).arg(recipes);
+        if(commit){checkpoint();parts_=std::move(staged.parts_);}*report=result;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QStringLiteral("Snapshot kernel error: %1").arg(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+namespace {
+// The legacy tree solver moves rigid B-reps, not feature frames. Reject
+// history-bearing moving descendants and external associative dependents.
+bool motionRigidScope47(const SceneDocument& doc,QString* error,const QStringList* explicitMoving){
+    auto fail=[&](const QString& text){if(error)*error=text;return false;};
+    QStringList moving;if(explicitMoving)moving=*explicitMoving;else for(const auto& p:doc.parts())if(!p.jointMotionKeyframes.isEmpty())moving<<p.id;
+    for(qsizetype i=0;i<moving.size();++i)for(const auto& p:doc.parts())if(p.assemblyJointParentBodyId==moving[i]&&!moving.contains(p.id))moving<<p.id;
+    for(const auto& id:moving){const auto* p=doc.find(id);
+        if(!p||p->isSurfaceBody||p->hasParametricDefinition||p->hasConstrainedPolygonDefinition||p->hasShapeFeatureTree||p->hasInterleavedHistory||p->hasFoldedSheetMetalDefinition||p->hasLinkedBoolean||p->hasLinkedSketchExtrusion||p->hasInPlaceSketchFeature||!p->linkedFoldedFlatSourceId.isEmpty())return fail("Whole-scene motion requires rigid occurrence geometry without editable linked feature frames.");
+        QStringList impacts;QString issue;if(!doc.linkedBodyImpact(id,&impacts,&issue))return fail(issue);for(const auto& dependent:impacts)if(dependent!=id)return fail("A moving occurrence has an associative dependent: "+p->name);
+    }
+    return true;
+}
+}
+// Guarded definition synchronization, separate from the legacy explicit command.
+// The detached candidate may not silently replace a target's editable history.
+// Arbitrary translation-list snapshots, not a parametric pattern feature.
+// Reuse duplicate() for identity/placement/material and the exact scene fit audit.
+bool SceneDocument::reviewExplicitPattern60(const QString& sourceId,const QVector<QVector<double>>& offsets,
+        bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& why){if(error)*error=why;return false;};const auto* source=find(sourceId);
+    if(!report||!source||source->isSurfaceBody||offsets.isEmpty()||offsets.size()>32)return fail("Select one solid and 1–32 explicit translation vectors.");
+    if(!liveRigidMates_.isEmpty()||!liveArticulatedJoints_.isEmpty()||!source->assemblyJointType.isEmpty()||
+       std::any_of(parts_.cbegin(),parts_.cend(),[&](const Part& p){return p.assemblyJointParentBodyId==sourceId;}))return fail("Pattern requires an unconstrained source, without tree or live joints.");
+    for(const auto& p:parts_)if(p.assemblyPath==source->assemblyPath&&(!p.industrialStageRecipe36.isEmpty()||!p.cartesianMachineRecipe37.isEmpty()||!p.industrialRobotRecipe38.isEmpty()||!p.bridgeGantryRecipe40.isEmpty()||!p.frameMemberRecipe41.isEmpty()))return fail("Use the existing engineering receipt workflow for generated assembly scopes.");
+    try{SceneDocument staged;staged.parts_=parts_;QSet<QString> scope;QString issue;
+        for(const auto& xyz:offsets){if(xyz.size()!=3)return fail("Each pattern vector needs three coordinates.");for(double value:xyz)if(!std::isfinite(value)||std::abs(value)>1e6)return fail("Invalid translation coordinate.");if(std::hypot(std::hypot(xyz[0],xyz[1]),xyz[2])<=1e-6)return fail("Zero pattern displacement is not allowed.");
+            if(!staged.duplicate(sourceId,xyz[0],xyz[1],xyz[2],&issue))return fail(issue);scope.insert(staged.parts_.last().id);}
+        PairAudit36 audit;if(!audit36(staged.parts_,scope,&audit,&issue))return fail(issue);if(audit.overlaps)return fail("Pattern copies would interfere: "+summary36(audit));
+        *report=QString("UNISSUED translation snapshot pattern: %1 new bodies. Existing source untouched. %2. Feature histories not copied; component occurrences retain definition identity where applicable.").arg(scope.size()).arg(summary36(audit));
+        if(commit){checkpoint();parts_=std::move(staged.parts_);}if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+bool SceneDocument::reviewComponentSynchronization48(const QString& sourceId,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    const auto* source=find(sourceId);if(!report||!source||source->isSurfaceBody||source->componentDefinitionId.isEmpty())return fail("Select a solid component definition source.");
+    if(!liveRigidMates_.isEmpty()||!liveArticulatedJoints_.isEmpty())return fail("Reviewed synchronization does not yet rebind live mate networks.");
+    QSet<QString> scope;for(const auto& p:parts_)if(p.id!=sourceId&&p.componentDefinitionId==source->componentDefinitionId){
+        if(p.isSurfaceBody||p.hasParametricDefinition||p.hasConstrainedPolygonDefinition||p.hasShapeFeatureTree||p.hasInterleavedHistory||p.hasFoldedSheetMetalDefinition||p.hasLinkedBoolean||p.hasLinkedSketchExtrusion||p.hasInPlaceSketchFeature||!p.linkedFoldedFlatSourceId.isEmpty()||!p.industrialStageRecipe36.isEmpty()||!p.cartesianMachineRecipe37.isEmpty()||!p.industrialRobotRecipe38.isEmpty()||!p.bridgeGantryRecipe40.isEmpty()||!p.frameMemberRecipe41.isEmpty())return fail("Target has independent editable history or an engineering receipt: "+p.name);
+        if(!p.assemblyJointType.isEmpty()||std::any_of(parts_.cbegin(),parts_.cend(),[&](const Part& q){return q.assemblyJointParentBodyId==p.id;}))return fail("Target is attached to a tree joint; reference rebinding needs a separate review: "+p.name);
+        QStringList impacts;QString issue;if(!linkedBodyImpact(p.id,&impacts,&issue))return fail(issue);for(const auto& id:impacts)if(id!=p.id)return fail("Target has an associative dependent: "+p.name);
+        scope.insert(p.id);
+    }
+    if(scope.isEmpty())return fail("No other occurrences share this definition.");
+    // Generated machine receipts can be owned by a different body; conservatively
+    // avoid changing any occurrence in a receipt-bearing assembly group.
+    for(const auto& p:parts_)if(!p.industrialStageRecipe36.isEmpty()||!p.cartesianMachineRecipe37.isEmpty()||!p.industrialRobotRecipe38.isEmpty()||!p.bridgeGantryRecipe40.isEmpty()||!p.frameMemberRecipe41.isEmpty())for(const auto& id:scope){const auto* target=find(id);if(target&&target->assemblyPath==p.assemblyPath)return fail("Target shares a generated-machine or frame receipt scope; use its revision workflow.");}
+    try{SceneDocument staged;staged.parts_=parts_;QString issue;if(!staged.synchronizeComponentOccurrences(sourceId,&issue))return fail(issue);
+        PairAudit36 audit;if(!audit36(staged.parts_,scope,&audit,&issue))return fail(issue);if(audit.overlaps)return fail("Updated occurrences would interfere: "+summary36(audit));
+        QStringList drawings;for(const auto& p:staged.parts_)if(p.hasDrawingSettings){const auto status=staged.drawingSheetSourceStatus(p.id);for(const auto& id:status.sourceBodyIds)if(scope.contains(id)){drawings<<p.name;break;}}
+        const QString text=QStringLiteral("UNISSUED definition update: %1 target occurrences; placement and occurrence IDs preserved.\n%2\nAffected saved drawings (not refreshed or approved): %3").arg(scope.size()).arg(summary36(audit)).arg(drawings.isEmpty()?QStringLiteral("none"):drawings.join(", "));
+        if(commit){checkpoint();parts_=std::move(staged.parts_);}*report=text;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+// Refresh ONLY sheet geometry/data tokens after explicit review, and never
+// implicitly approve annotations or issue drawings. Entire batch is atomic.
+bool SceneDocument::reviewDrawingRefresh48(const QStringList& owners,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    if(!report||owners.isEmpty()||owners.size()>12)return fail("Select 1-12 saved sheet owners.");
+    try{SceneDocument staged;staged.parts_=parts_;staged.drawingReadinessPolicy_=drawingReadinessPolicy_;QSet<QString> seen;QStringList rows;int changed=0;
+    for(const auto& id:owners){if(seen.contains(id))return fail("Duplicate sheet owner.");seen.insert(id);const auto* p=staged.find(id);if(!p||!p->hasDrawingSettings)return fail("Missing saved drawing owner.");const auto status=staged.drawingSheetSourceStatus(id);
+        if(status.state==DrawingSourceState::MissingBodies||!status.staleAnnotationIds.isEmpty())return fail("Resolve missing sources or stale annotations before refreshing: "+p->name);
+        if(status.state==DrawingSourceState::Current){rows<<p->name+": current; unchanged";continue;}
+        QString issue;if(!staged.refreshDrawingSheetSource(id,&issue))return fail(issue);if(staged.drawingSheetSourceStatus(id).state!=DrawingSourceState::Current)return fail("Sheet did not resolve to current: "+p->name);++changed;rows<<p->name+": source tokens refreshed (unissued)";
+    }
+    // Ensure the candidate can actually generate every requested drawing.
+    QMap<QString,QByteArray> svg;QMap<QString,DrawingSheetSettings> metadata;QString details,issue;
+    if(!staged.buildSavedDrawingSvgBatch(owners,&svg,&metadata,&details,&issue))return fail(issue);
+    if(commit&&changed){checkpoint();parts_=std::move(staged.parts_);}*report=QStringLiteral("UNISSUED drawing-source review: %1 changed of %2 selected. No release approval or file export.\n").arg(changed).arg(owners.size())+rows.join('\n');if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+// Repair witnessed edge annotations, refresh source tokens and render all
+// selected sheets in a detached transaction. No implicit GD&T approval.
+bool SceneDocument::reviewDrawingRepair49(const QStringList& owners,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    if(!report||owners.isEmpty()||owners.size()>12)return fail("Select 1-12 saved sheet owners.");
+    try{SceneDocument staged;staged.parts_=parts_;staged.drawingReadinessPolicy_=drawingReadinessPolicy_;
+        QSet<QString> seen;QMap<QString,QStringList> repairs;bool changed=false;QStringList detail;
+        for(const auto& id:owners){if(seen.contains(id))return fail("Duplicate sheet owner.");seen.insert(id);const auto* p=staged.find(id);if(!p||!p->hasDrawingSettings)return fail("Missing saved drawing owner.");const auto status=staged.drawingSheetSourceStatus(id);
+            if(status.state==DrawingSourceState::MissingBodies)return fail("Missing source bodies: "+p->name);
+            for(const auto& gdt:p->drawingSettings.gdtFrames)if(status.staleAnnotationIds.contains(gdt.id))return fail("Stale GD&T requires independent review: "+p->name+" / "+gdt.id);
+            if(!status.staleAnnotationIds.isEmpty())repairs.insert(id,status.staleAnnotationIds);
+            changed=changed||status.state!=DrawingSourceState::Current||!status.staleAnnotationIds.isEmpty();
+        }
+        QString issue,repairReport,refreshReport;
+        if(!repairs.isEmpty()&&!staged.reviewDrawingEdgeReviewBatch(repairs,&repairReport,&issue))return fail(issue);
+        if(!staged.reviewDrawingRefresh48(owners,true,&refreshReport,&issue))return fail(issue);
+        if(commit&&changed){checkpoint();parts_=std::move(staged.parts_);}
+        *report=QStringLiteral("UNISSUED combined witnessed drawing repair and source refresh. No GD&T or manufacturing approval.\n")+repairReport+"\n"+refreshReport;
+        if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+bool SceneDocument::compileSceneMotion47(const QVector<TrackTiming47>& timings,const QVector<TrackRatio47>& ratios,
+        bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    if(!report||!liveRigidMates_.isEmpty()||!liveArticulatedJoints_.isEmpty())return fail("Whole-scene track coordination requires a tree-jointed scene without live mate or closed-loop networks.");
+    try{
+        std::vector<composition47::Drive> drives;std::vector<composition47::Timing> timeEdits;std::vector<composition47::Relation> links;
+        for(const auto& p:parts_){const bool r=p.assemblyJointType=="Revolute";if(!r&&p.assemblyJointType!="Prismatic")continue;
+            composition47::Drive d{p.id.toStdString(),r?composition47::Unit::Degrees:composition47::Unit::Millimetres,r?p.jointAngleDegrees:p.jointTranslationMm,r?p.jointMinimumDegrees:p.jointMinimumMm,r?p.jointMaximumDegrees:p.jointMaximumMm,{}};
+            for(const auto& k:p.jointMotionKeyframes)d.keys.push_back({k.timeSeconds,k.value});drives.push_back(std::move(d));}
+        for(const auto& t:timings)timeEdits.push_back({t.joint.toStdString(),t.start,t.scale});for(const auto& r:ratios)links.push_back({r.leader.toStdString(),r.follower.toStdString(),r.ratio,r.absolute,r.leaderAnchor,r.followerAnchor});
+        composition47::Schedule plan;std::string why;if(!composition47::schedule(drives,timeEdits,links,&plan,&why))return fail(QString::fromStdString(why));
+        QMap<QString,QVector<JointMotionKeyframe>> tracks;for(const auto& [id,keys]:plan.tracks){QVector<JointMotionKeyframe> converted;for(const auto& k:keys)converted.append({k.timeSeconds,k.coordinate});tracks.insert(QString::fromStdString(id),converted);}
+        SceneDocument staged;staged.parts_=parts_;QString rates,issue;if(!staged.previewJointMotionKeyframesBatch(tracks,&rates,&issue)||!staged.setJointMotionKeyframesBatch(tracks,&issue)||!motionRigidScope47(staged,&issue))return fail(issue);
+        QSet<QString> scope;for(const auto& p:parts_)scope.insert(p.id);int totalPairs=0;
+        for(double seconds:plan.reviewTimes){SceneDocument sample;sample.parts_=staged.parts_;if(!sample.evaluateAssemblyMotionStudy(seconds,&issue))return fail(issue);PairAudit36 audit;if(!audit36(sample.parts_,scope,&audit,&issue))return fail(issue);totalPairs+=audit.candidatePairs;if(totalPairs>30000)return fail("Whole-scene sampled review exceeded 30000 total candidate pairs; split the operation.");if(audit.overlaps)return fail(QStringLiteral("Motion schedule rejected at %1 s: %2").arg(seconds,0,'g',12).arg(summary36(audit)));}
+        QStringList relationNotes;for(const auto& r:ratios){const auto* leader=find(r.leader);const auto* follower=find(r.follower);relationNotes<<QStringLiteral("%1 -> %2 : %3 %4/%5; %6.").arg(leader->name,follower->name).arg(r.ratio,0,'g',12).arg(follower->assemblyJointType=="Revolute"?"deg":"mm").arg(leader->assemblyJointType=="Revolute"?"deg":"mm").arg(r.absolute?QStringLiteral("absolute anchors leader %1, follower %2").arg(r.leaderAnchor,0,'g',14).arg(r.followerAnchor,0,'g',14):QStringLiteral("follower current coordinate and leader first key"));}
+        const auto result=QStringLiteral("UNISSUED coordinated whole-scene schedule: %1 saved tracks, %2 seconds, %3 review poses (every distinct knot, time zero and interval midpoints), %4 candidate pairs; no overlap >0.0001 mm^3.\n%5\n%6\nKeyframes only; no live ratio constraint, continuous swept collision guarantee, dynamic load or controller program. Tracks hold first/last values outside their time range. Review poses are not applied by saving tracks.").arg(tracks.size()).arg(plan.duration,0,'g',12).arg(static_cast<qulonglong>(plan.reviewTimes.size())).arg(totalPairs).arg(relationNotes.join('\n'),rates);
+        if(commit&&!setJointMotionKeyframesBatch(tracks,&issue))return fail(issue);*report=result;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QStringLiteral("Motion review kernel error: %1").arg(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+bool SceneDocument::reviewSceneMotionTime47(double seconds,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    if(!report||!std::isfinite(seconds)||seconds<0||seconds>3600||!liveRigidMates_.isEmpty()||!liveArticulatedJoints_.isEmpty())return fail("Use a valid time and a tree-jointed scene without live networks.");
+    try{SceneDocument staged;staged.parts_=parts_;QString issue;if(!motionRigidScope47(staged,&issue)||!staged.evaluateAssemblyMotionStudy(seconds,&issue))return fail(issue);QSet<QString> scope;for(const auto& p:parts_)scope.insert(p.id);PairAudit36 audit;if(!audit36(staged.parts_,scope,&audit,&issue))return fail(issue);if(audit.overlaps)return fail("Whole-scene pose rejected: "+summary36(audit));
+        QStringList rows;for(const auto& p:staged.parts_)if(!p.jointMotionKeyframes.isEmpty()){const bool r=p.assemblyJointType=="Revolute";rows<<QStringLiteral("%1: %2 %3").arg(p.name).arg(r?p.jointAngleDegrees:p.jointTranslationMm,0,'g',12).arg(r?"deg":"mm");}
+        const auto result=QStringLiteral("Whole-scene nominal pose at %1 s (%2 tracked joints).\n%3\n%4\nStatic target only; no path from the current pose is certified.").arg(seconds,0,'g',12).arg(rows.size()).arg(rows.join('\n'),summary36(audit));
+        if(commit&&staged.canUndo()){checkpoint();parts_=std::move(staged.parts_);}*report=result;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QStringLiteral("Scene pose kernel error: %1").arg(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+bool SceneDocument::reviewLinkedPose50(const QVector<TrackRatio47>& links,const QMap<QString,double>& roots,
+        bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    if(!report||links.isEmpty()||roots.isEmpty()||hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork())return fail("Provide absolute links and independent target coordinates in a tree-jointed scene.");
+    try{
+        std::vector<relations49::Joint> joints;std::vector<relations49::Link> graph;std::map<std::string,double> requested,resolved;
+        for(const auto& p:parts_){const bool r=p.assemblyJointType=="Revolute";if(!r&&p.assemblyJointType!="Prismatic")continue;joints.push_back({p.id.toStdString(),r?p.jointAngleDegrees:p.jointTranslationMm,r?p.jointMinimumDegrees:p.jointMinimumMm,r?p.jointMaximumDegrees:p.jointMaximumMm});}
+        for(const auto& link:links){if(!link.absolute)return fail("Direct pose requires absolute anchors.");graph.push_back({link.leader.toStdString(),link.follower.toStdString(),{link.leaderAnchor,link.followerAnchor,link.ratio}});}
+        for(auto it=roots.cbegin();it!=roots.cend();++it)requested.emplace(it.key().toStdString(),it.value());
+        std::string why;if(!relations49::resolve(joints,graph,requested,&resolved,&why))return fail(QString::fromStdString(why));
+        QMap<QString,double> targets;QStringList moving;
+        for(const auto& j:joints){const double value=resolved.at(j.id);const QString id=QString::fromStdString(j.id);if(value!=j.current){targets.insert(id,value);moving<<id;}}
+        QString issue;if(!motionRigidScope47(*this,&issue,&moving))return fail(issue);
+        SceneDocument staged;staged.parts_=parts_;if(!targets.isEmpty()&&!staged.solveAssemblyPose(targets,&issue))return fail(issue);
+        QSet<QString> scope;for(const auto& p:parts_)scope.insert(p.id);PairAudit36 audit;
+        if(!audit36(staged.parts_,scope,&audit,&issue))return fail(issue);if(audit.overlaps)return fail("Linked target pose rejected: "+summary36(audit));
+        QStringList rows;for(const auto& j:joints){const auto* p=staged.find(QString::fromStdString(j.id));const bool r=p->assemblyJointType=="Revolute";const double value=r?p->jointAngleDegrees:p->jointTranslationMm;if(std::abs(value-resolved.at(j.id))>1e-7)return fail("Solved coordinate differs from reviewed link target.");rows<<QStringLiteral("%1 [%2]: %3 %4").arg(p->name,p->id).arg(value,0,'g',15).arg(r?"deg":"mm");}
+        const QString result=QStringLiteral("UNISSUED linked static target: %1 changed joints. Saved tracks unchanged. No transition, continuous collision or dynamic guarantee.\n%2\n%3").arg(targets.size()).arg(rows.join('\n'),summary36(audit));
+        if(commit&&!targets.isEmpty()){checkpoint();parts_=std::move(staged.parts_);}*report=result;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+bool SceneDocument::createConveyorMachine46(const conveyor46::Input& input,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){if(error)*error=s;return false;};
+    if(!report||!parts_.isEmpty()||hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork())return fail("Start a new empty design. Existing bodies will not be replaced.");
+    conveyor46::Plan plan;std::string why;if(!conveyor46::make(input,&plan,&why))return fail(QString::fromStdString(why));
+    try{
+        SceneDocument staged;QString issue,frameReport;
+        if(!staged.createFrameMembers41(QString::fromStdString(plan.frame.rows),true,&frameReport,&issue))return fail(issue);
+        const auto frameCount=staged.parts_.size();QStringList ids;const auto prefix=QString::fromStdString(input.frame.prefix);
+        for(const auto& def:plan.bodies){TopoDS_Shape shape;
+            for(const auto& op:def.ops){const auto tool=conveyorTool46(op);if(!validShape(tool,&issue))return fail(issue);
+                const double before=volume36(shape);if(shape.IsNull()){if(op.cut)return fail("Invalid conveyor recipe.");shape=tool;}
+                else if(op.cut){BRepAlgoAPI_Cut cut(shape,tool);cut.Build();if(!cut.IsDone()||cut.HasErrors())return fail("Conveyor machining failed.");shape=cut.Shape();}
+                else{BRepAlgoAPI_Fuse fuse(shape,tool);fuse.Build();if(!fuse.IsDone()||fuse.HasErrors())return fail("Conveyor fusion failed.");shape=fuse.Shape();}
+                if(!validShape(shape,&issue))return fail(issue);const double after=volume36(shape);
+                if(!std::isfinite(after)||after<=0||(op.cut&&after>=before-1e-7)||(!op.cut&&after<=before+1e-7))return fail("Conveyor recipe did not change material as expected.");}
+            int solids=0;for(TopExp_Explorer e(shape,TopAbs_SOLID);e.More();e.Next())++solids;
+            if(solids!=1||std::abs(volume36(shape)-def.volume)>std::max(1e-5,def.volume*1e-6))return fail("Conveyor solid volume or count mismatch.");
+            Part part;part.id=QUuid::createUuid().toString(QUuid::WithoutBraces);part.name=prefix+" - "+QString::fromStdString(def.role);part.shape=shape;staged.parts_.append(part);
+            const auto id=part.id;const auto code=QString::fromStdString(def.code);
+            if(!staged.makeComponent(id,part.name,&issue)||!staged.setPartMetadata(id,"CV46-"+code,"Nominal conveyor component", "A","Conveyors/"+prefix,code=="BELT"?"Purchased":"Manufactured",QString(),QString(),&issue)||!staged.setMaterial(id,code=="BELT"?"Nominal belt polymer":code=="WORK"?"Nominal aluminium":"Nominal steel",def.density,&issue)||!staged.setColor(id,code=="BELT"?"#39434d":code=="WORK"?"#d9a44c":"#8b9aa8",&issue))return fail(issue);
+            ids<<id;
+        }
+        // Attach only the new machine components; the original structural members
+        // stay unmodified so their existing stock receipts remain valid.
+        for(int i:{1,2,3,6})if(!staged.addRigidJoint(ids[0],ids[i],&issue))return fail(issue);
+        for(int i:{4,5})if(!staged.addRevoluteJoint(ids[0],ids[i],i==4?plan.x0:plan.x1,0,plan.z,0,1,0,-3600,3600,&issue))return fail(issue);
+        if(!staged.addPrismaticJoint(ids[0],ids[7],1,0,0,-5,plan.travelMax,&issue))return fail(issue);
+        QVector<JointMotionKeyframe> rotary,linear;for(const auto& k:plan.keys){rotary.append({k.time,k.angle});linear.append({k.time,k.travel});}
+        QMap<QString,QVector<JointMotionKeyframe>> tracks{{ids[4],rotary},{ids[5],rotary},{ids[7],linear}};
+        if(!staged.setJointMotionKeyframesBatch(tracks,&issue)||!motionRigidScope47(staged,&issue))return fail(issue);
+        QSet<QString> scope;for(const auto& p:staged.parts_)scope.insert(p.id);int pairs=0;
+        for(double fraction:{0.,.5,1.}){SceneDocument sample;sample.parts_=staged.parts_;QMap<QString,double> targets{{ids[4],plan.keys.back().angle*fraction},{ids[5],plan.keys.back().angle*fraction},{ids[7],input.index*fraction}};
+            if(!sample.solveAssemblyPose(targets,&issue))return fail(issue);PairAudit36 audit;if(!audit36(sample.parts_,scope,&audit,&issue))return fail(issue);if(audit.overlaps)return fail("Conveyor sample overlap: "+summary36(audit));pairs+=audit.candidatePairs;}
+        QStringList stockIds;for(qsizetype i=0;i<frameCount;++i)stockIds<<staged.parts_[i].id;QString stockRows;
+        if(!staged.frameStockDemand41(stockIds,&stockRows,&issue))return fail("Stock receipt changed during conveyor assembly: "+issue);
+        const auto result=QStringLiteral("UNISSUED nominal conveyor | %1 solids (%2 structural, 8 machine); 2 rotary + 1 prismatic joints; %3 stored synchronized keyframes per moving joint.\nBelt neutral length %4 mm; straight index %5 mm; travel capacity %6 mm; analytic duration %7 s; roller angle %8 deg.\nAdded nominal mass %9 kg; %10 candidate pairs across three poses, no positive-volume overlap above 0.0001 mm^3.\n%11\nStock receipts verified. Static belt envelope and piecewise-linear joint tracks, NOT a persistent motion-link constraint, flexible belt, traction, dynamics, bearing/weld/load rating or safety approval.").arg(staged.parts_.size()).arg(frameCount).arg(plan.keys.size()).arg(plan.beltLength,0,'f',3).arg(input.index,0,'f',3).arg(plan.travelMax,0,'f',3).arg(plan.seconds,0,'f',3).arg(plan.keys.back().angle,0,'f',3).arg(plan.addedMassKg,0,'f',3).arg(pairs).arg(frameReport);
+        if(commit){checkpoint();parts_=std::move(staged.parts_);}*report=result;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QStringLiteral("Conveyor kernel error: %1").arg(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
 } // namespace cad
+
+namespace cad {
+namespace {
+// Read the exact immutable bytes used in the review; no pathname is retained.
+bool loadExternal62(const QByteArray& bytes,package53::Package* package,SceneDocument* scene,QString* error){
+    if(!package53::decode(bytes,package,error))return false;
+    QTemporaryDir temp;if(!temp.isValid())return package53::fail(error,"Cannot create detached model validation directory.");
+    const auto path=temp.filePath("component.cadscene");
+    if(!package53::writeNew(path,package->scene,error)||!scene->load(path,error))return false;
+    if(scene->parts().size()!=1)return package53::fail(error,"External revision binding requires a single-solid package. Use independent assembly insertion for multiple bodies.");
+    const auto& p=scene->parts().first();
+    if(p.isSurfaceBody||p.shape.IsNull()||!p.componentDefinitionId.isEmpty()||!p.externalComponent62.isEmpty()||!p.assemblyJointType.isEmpty())return package53::fail(error,"Publish an independent single solid, without component placement or nested links.");
+    int solids=0;for(TopExp_Explorer e(p.shape,TopAbs_SOLID);e.More();e.Next())++solids;
+    if(solids!=1||!std::isfinite(volume36(p.shape))||volume36(p.shape)<=1e-7)return package53::fail(error,"External component requires one positive-volume solid.");
+    return true;
+}
+gp_Trsf occurrencePlacement62(const Part& p){
+    gp_Trsf t,pitch,roll;
+    t.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),p.placementYawDegrees*std::numbers::pi/180.0);
+    pitch.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,1,0)),p.placementPitchDegrees*std::numbers::pi/180.0);
+    roll.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(1,0,0)),p.placementRollDegrees*std::numbers::pi/180.0);
+    t.Multiply(pitch);t.Multiply(roll);t.SetTranslationPart(gp_Vec(p.placementX,p.placementY,p.placementZ));return t;
+}
+bool equalSolid62(const TopoDS_Shape& a,const TopoDS_Shape& b){
+    const auto av=volume36(a),bv=volume36(b);if(!std::isfinite(av)||!std::isfinite(bv)||av<=1e-7||bv<=1e-7)return false;
+    const double tolerance=std::max(1e-9,std::max(av,bv)*1e-8);if(std::abs(av-bv)>tolerance)return false;
+    BRepAlgoAPI_Common common(a,b);common.Build();if(!common.IsDone()||common.HasErrors()||common.Shape().IsNull())return false;
+    const auto cv=volume36(common.Shape());return std::isfinite(cv)&&std::abs(av-cv)<=tolerance&&std::abs(bv-cv)<=tolerance;
+}
+bool boundedSolid62(const TopoDS_Shape& shape){
+    Bnd_Box b;BRepBndLib::Add(shape,b,false);if(b.IsVoid()||b.IsWhole())return false;
+    double x,y,z,X,Y,Z;b.Get(x,y,z,X,Y,Z);return composition47::bounded({x,y,z})&&composition47::bounded({X,Y,Z});
+}
+bool externalScope62(const SceneDocument& scene,const Part& p,QString* error){
+    if(p.isSurfaceBody||p.hasParametricDefinition||p.hasConstrainedPolygonDefinition||p.hasShapeFeatureTree||p.hasInterleavedHistory||p.hasFoldedSheetMetalDefinition||p.hasLinkedBoolean||p.hasLinkedSketchExtrusion||p.hasInPlaceSketchFeature||!p.profileFeature61.isEmpty()||!p.linkedFoldedFlatSourceId.isEmpty()||!p.featureInspectionNotes.isEmpty()||!p.assemblyJointType.isEmpty())return package53::fail(error,"External instance has editable history, a joint or inspection notes: "+p.name);
+    for(const auto& q:scene.parts()){
+        if(q.assemblyJointParentBodyId==p.id)return package53::fail(error,"External instance has a joint descendant: "+p.name);
+        if((q.id==p.id||q.assemblyPath==p.assemblyPath)&&(!q.industrialStageRecipe36.isEmpty()||!q.cartesianMachineRecipe37.isEmpty()||!q.industrialRobotRecipe38.isEmpty()||!q.bridgeGantryRecipe40.isEmpty()||!q.frameMemberRecipe41.isEmpty()))return package53::fail(error,"External instance shares an engineering receipt scope: "+p.name);
+    }
+    QStringList impact;if(!scene.linkedBodyImpact(p.id,&impact,error))return false;
+    for(const auto& id:impact)if(id!=p.id)return package53::fail(error,"External instance has an associative dependent: "+p.name);
+    return true;
+}
+}
+bool SceneDocument::reviewExternalComponentInsert62(const QByteArray& bytes,double x,double y,double z,double yaw,quint64 revision,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){return package53::fail(error,s);};
+    if(!report||revision!=documentRevisionSerial()||parts_.size()>=2000||!composition47::validPlacement({{x,y,z},yaw}))return fail("Stale review, invalid placement or scene limit.");
+    if(!liveRigidMates_.isEmpty()||!liveArticulatedJoints_.isEmpty())return fail("External insertion requires no live mate networks.");
+    if(!external62::validate(parts_,error))return false;
+    try{
+        package53::Package package;SceneDocument source;if(!loadExternal62(bytes,&package,&source,error))return false;
+        const auto family=external62::family(package.metadata),digest=external62::digest(bytes);
+        QString definition,componentName;int count=0;
+        for(const auto& p:parts_)if(!p.externalComponent62.isEmpty()&&p.externalComponent62.value("family").toString()==family){
+            if(p.externalComponent62.value("digest").toString()!=digest)return fail("This family is pinned to another package revision. Adopt that revision first.");
+            if(!externalScope62(*this,p,error))return false;
+            const auto expected=BRepBuilderAPI_Transform(source.parts().first().shape,occurrencePlacement62(p),true).Shape();
+            if(!equalSolid62(p.shape,expected))return fail("Existing instance differs from the pinned package: "+p.name);
+            definition=p.componentDefinitionId;componentName=p.componentName;++count;
+        }
+        if(count>=128)return fail("External family limit: 128 occurrences.");
+        auto newId=[](){return QUuid::createUuid().toString(QUuid::WithoutBraces);};
+        const auto& original=source.parts().first();SceneDocument staged;staged.parts_=parts_;
+        Part p{newId(),staged.uniqueName(package.metadata.name.left(108)),original.shape,original.visible,original.color};
+        p.componentDefinitionId=definition.isEmpty()?newId():definition;p.componentName=definition.isEmpty()?package.metadata.name:componentName;p.occurrenceId=newId();
+        p.placementX=x;p.placementY=y;p.placementZ=z;p.placementYawDegrees=yaw;
+        p.materialName=original.materialName;p.materialDensityKgPerM3=original.materialDensityKgPerM3;p.materialEngineering=original.materialEngineering;
+        p.partNumber=original.partNumber;p.description=original.description;p.revision=original.revision;p.procurementType=original.procurementType;p.supplier=original.supplier;p.supplierPartNumber=original.supplierPartNumber;
+        p.shape=BRepBuilderAPI_Transform(original.shape,occurrencePlacement62(p),true).Shape();
+        if(!validShape(p.shape,error)||!boundedSolid62(p.shape))return fail("Placed solid is invalid or outside permitted coordinates.");
+        p.externalComponent62=external62::record(p,family,digest,package.metadata.version);const auto id=p.id;staged.parts_.append(std::move(p));
+        if(!external62::validate(staged.parts_,error))return false;
+        PairAudit36 audit;if(!audit36(staged.parts_,QSet<QString>{id},&audit,error))return false;if(audit.overlaps)return fail("Placement rejected: "+summary36(audit));
+        *report=QString("UNISSUED external component %1 / %2 (%3)\nPackage SHA-256: %4\nFamily occurrences after insertion: %5\n%6\nGeometry snapshot bound to exact package bytes; source history not copied. Keep original package for future revision review. No publisher authentication.").arg(package.metadata.name,package.metadata.version,package.metadata.author,digest).arg(count+1).arg(summary36(audit));
+        if(commit){checkpoint();parts_=std::move(staged.parts_);}if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::reviewExternalComponentUpdate62(const QString& id,const QByteArray& oldBytes,const QByteArray& newBytes,quint64 revision,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& s){return package53::fail(error,s);};const auto* owner=find(id);
+    if(!report||revision!=documentRevisionSerial()||!owner||owner->externalComponent62.isEmpty())return fail("Select a bound occurrence and review the current document.");
+    if(!liveRigidMates_.isEmpty()||!liveArticulatedJoints_.isEmpty())return fail("Revision adoption requires no live mate networks.");
+    if(!external62::validate(parts_,error))return false;
+    try{
+        package53::Package oldPackage,newPackage;SceneDocument oldSource,newSource;
+        if(!loadExternal62(oldBytes,&oldPackage,&oldSource,error)||!loadExternal62(newBytes,&newPackage,&newSource,error))return false;
+        const auto family=external62::family(oldPackage.metadata),oldDigest=external62::digest(oldBytes),newDigest=external62::digest(newBytes);
+        if(family!=external62::family(newPackage.metadata)||oldPackage.metadata.license!=newPackage.metadata.license)return fail("Declared name/author or reuse terms changed; import as a separately reviewed family instead.");
+        std::vector<revision62::Binding> rows;QSet<QString> scope;
+        for(const auto& p:parts_)if(p.componentDefinitionId==owner->componentDefinitionId){revision62::Binding b;if(!external62::decode(p,&b,error))return false;rows.push_back(std::move(b));scope.insert(p.id);}
+        if(!revision62::adoption(rows,family.toStdString(),oldDigest.toStdString(),oldPackage.metadata.version.toStdString(),newDigest.toStdString(),newPackage.metadata.version.toStdString()))return fail("Original package does not match all bindings, or proposed revision has the same label/digest. Resolve revision conflict first.");
+        SceneDocument staged;staged.parts_=parts_;QStringList affected;
+        for(auto& p:staged.parts_)if(scope.contains(p.id)){
+            if(!externalScope62(*this,p,error))return false;
+            const auto pose=occurrencePlacement62(p);
+            const auto expected=BRepBuilderAPI_Transform(oldSource.parts().first().shape,pose,true).Shape();
+            if(!equalSolid62(p.shape,expected))return fail("Instance diverged from its original package at the stored pose: "+p.name);
+            const auto replacement=BRepBuilderAPI_Transform(newSource.parts().first().shape,pose,true).Shape();
+            if(!validShape(replacement,error)||!boundedSolid62(replacement))return fail("New revision has invalid or unbounded geometry: "+p.name);
+            p.shape=replacement;p.geometryToken=QUuid::createUuid().toString(QUuid::WithoutBraces);p.externalComponent62=external62::record(p,family,newDigest,newPackage.metadata.version);
+        }
+        if(!external62::validate(staged.parts_,error))return false;
+        PairAudit36 audit;if(!audit36(staged.parts_,scope,&audit,error))return false;if(audit.overlaps)return fail("Revision rejected: "+summary36(audit));
+        for(const auto& p:staged.parts_)if(p.hasDrawingSettings){const auto status=staged.drawingSheetSourceStatus(p.id);for(const auto& sourceId:status.sourceBodyIds)if(scope.contains(sourceId)){affected<<p.name;break;}}
+        *report=QString("UNISSUED external revision %1 → %2 (%3 occurrences)\nOld SHA-256: %4\nNew SHA-256: %5\n%6\nAffected drawings: %7\nInstance IDs, poses and local BOM/material metadata retained; review material, fit and drawings manually. No automatic approval.").arg(oldPackage.metadata.version,newPackage.metadata.version).arg(scope.size()).arg(oldDigest,newDigest,summary36(audit),affected.isEmpty()?QStringLiteral("none"):affected.join(", "));
+        if(commit){checkpoint();parts_=std::move(staged.parts_);}if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::detachExternalComponentFamily62(const QString& id,quint64 revision,QString* error){
+    const auto* owner=find(id);if(revision!=documentRevisionSerial()||!owner||owner->externalComponent62.isEmpty())return package53::fail(error,"Select a bound family and review current document.");
+    const auto definition=owner->componentDefinitionId;checkpoint();for(auto& p:parts_)if(p.componentDefinitionId==definition)p.externalComponent62={};if(error)error->clear();return true;
+}
+}

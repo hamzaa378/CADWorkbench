@@ -47,6 +47,12 @@ inline std::string hints(std::string_view label,std::string_view path) {
     if (contains("fillet")) add("round radius edge rounding");
     if (contains("chamfer")) add("bevel deburr edge");
     if (contains("constraint")||contains("mate")) add("relationship alignment alignment assemble");
+    if (contains("assembly snapshot")) add("insert import reusable module component xref");
+    if (contains("coordinate saved")||contains("motion recipe")) add("gear ratio synchronize follower motion link schedule");
+    if (contains("absolute-anchor")) add("motion coupling persistent ratio gear lead screw follower anchor");
+    if (contains("facing path")) add("cam machining milling raster toolpath stock surface");
+    if (contains("drilling path")) add("cam machining peck toolpath drill feed retract");
+    if (contains("drawing source batch")) add("associative refresh regenerate sheet drawing update");
     if (category.find("mechanical")!=std::string::npos) add("machine component");
     return result;
 }

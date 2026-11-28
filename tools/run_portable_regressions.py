@@ -14,6 +14,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCES=(
+    "component_revision62_portable_tests.cpp",
+    "profile_dependencies61_portable_tests.cpp",
+    "planar_engineering60_portable_tests.cpp",
     "metric_clearance_and_search_portable_tests.cpp",
     "directional_hole_span_portable_tests.cpp",
     "face_machining_datum_portable_tests.cpp",
@@ -141,6 +144,13 @@ SOURCES=(
     "linear_stock_plan_39_portable_tests.cpp",
     "bridge_gantry_40_portable_tests.cpp",
     "industrial_design_41_portable_tests.cpp",
+    "conveyor_engineering_45_portable_tests.cpp",
+    "conveyor_machine_46_portable_tests.cpp",
+    "assembly_composition_47_portable_tests.cpp",
+    "gap_closure_48_portable_tests.cpp",
+    "engineering_foundations_49_portable_tests.cpp",
+    "engineering_integration_50_portable_tests.cpp",
+    "engineering_reuse_52_portable_tests.cpp",
 )
 
 def main():
@@ -167,8 +177,8 @@ def main():
             if not source.is_file():
                 raise RuntimeError(f"Missing portable regression: {source}")
             executable=Path(folder)/source.stem
-            extra=[str(ROOT/"src/core/LinkedBodyGraph.cpp")] if name in ("linked_body_graph_v170_tests.cpp","backend_rebuild_waves_portable_tests.cpp") else []
-            if name=="engineering_equations_39_portable_tests.cpp":
+            extra=[str(ROOT/"src/core/LinkedBodyGraph.cpp")] if name in ("linked_body_graph_v170_tests.cpp","backend_rebuild_waves_portable_tests.cpp","profile_dependencies61_portable_tests.cpp") else []
+            if name in ("engineering_equations_39_portable_tests.cpp","engineering_foundations_49_portable_tests.cpp","engineering_reuse_52_portable_tests.cpp"):
                 extra=[str(ROOT/"src/core/ParametricStudy.cpp")]
             if name=="production_work_order_gate_portable_tests.cpp":
                 extra=[str(ROOT/"src/core/WorkshopEngineering.cpp")]
