@@ -1,3 +1,27 @@
+# Current verified checkpoint
+
+Mega A+B Final HF2 — HF3 UI Verified (29 November 2026): 130/130 native CTests and 44/44 combined live UI cases. See [the current release record](MEGA_AB_VERIFIED_RELEASE.md) and [sanitized results](MEGA_AB_VERIFIED_RELEASE.json). Publication metadata is updated; native source and build scripts are unchanged. Preserve the original tested HF2 source ZIP and executable. The historical HF3 overlay only accepts the original pins.
+
+---
+
+Historical material follows.
+
+## Sprint 65 HF1 candidate
+
+See [HF1 scope](SPRINT65_HF1_BOUNDARY_LOOP.md). 25,163 portable assertions per compiler; independent recorded-fixture replay passed; new native/UI runs pending. Prior S65 130 native and 30 UI passes apply only to original executable.
+
+# Sprint 65 acceptance candidate
+
+See [the executable gate](SPRINT65_NATIVE_DELTA_GATE.md). Production C++ unchanged from S64; 31 executable UI candidates, 0 run on Windows. Six focused suites passed per compiler (380,857 assertions), full Python 1,268 passed and three skipped. 130 native registrations retained, native compilation and acceptance pending. No promotion or formal approval.
+
+# Sprint 64 source candidate
+
+See [Sprint 64 engineering integration](SPRINT64_INTEGRATION.md). Project motion definitions, boundary patch and rigid snapshot placements. Three portable suites passed per compiler (254,337 assertions), new suite 18,003 assertions with Qt-style macro definitions; six independent OCP reference cases. Python 1,261 passes and three skips. Native and GUI acceptance remain pending; no formal promotion or legacy removal. Preserve Sprint 51 HF2; build Sprint 65.
+
+# Sprint 63 source candidate
+
+See [Sprint 63 mechanical geometry](SPRINT63_MECHANICAL_GEOMETRY.md). New portable suite: 122,815 assertions per compiler with Qt-style macros; three focused suites through the registered runner: 187,328 assertions per compiler (GCC and Clang). Python: 1,257 passes, 3 skips. Independent OCP: six solids, four trimmed-boundary checks. Native integration and new delta UI acceptance pending; preserve S51 HF2; build S65. The older S60 portable test include path was corrected to `core/PlanarEngineering60.h` for the shared runner, no assertions changed.
+
 # Sprint 62 source candidate
 
 See [Sprint 62 revision-bound components](SPRINT62_EXTERNAL_COMPONENTS.md). New portable policy: 12,995 assertions per compiler (GCC and Clang); two focused suites, 75,002 assertions per compiler. Full Python: 1,253 passed, 3 skipped, after correcting the S46 source-test boundary to the original conveyor function. Five independent OCP references passed. Static audit: 721 source files, no problems. Native integration, new UI scenarios and formal acceptance remain pending; next planned build S65. Preserve S51 HF2.

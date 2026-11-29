@@ -1,0 +1,48 @@
+{
+  "checkpoint": "Mega A pass 1 / S66-69 workstreams",
+  "status": "SOURCE_CANDIDATE_NOT_NATIVE_VERIFIED",
+  "predecessor_manifest_sha256": "4f8e4e99418ab75b0309c72870b1db1c70447cc4c0a79be8407a33758fd33c89",
+  "portable_python": {
+    "discovered": 1289,
+    "passed": 1286,
+    "failed": 0,
+    "skipped": 3,
+    "scope": "full unittest discovery; followed by final focused test rerun"
+  },
+  "portable_cpp": {
+    "g++": {
+      "executed": 112,
+      "passed": 112,
+      "failed": 0,
+      "skipped": 0
+    },
+    "clang++": {
+      "executed": 112,
+      "passed": 112,
+      "failed": 0,
+      "skipped": 0
+    },
+    "new_suite_assertions_per_compiler": 8021
+  },
+  "static_source_audit": {
+    "status": "PASS",
+    "files_scanned": 741,
+    "problems": 0
+  },
+  "native": {
+    "executed": 0,
+    "registered_ctests": 130,
+    "status": "NOT_RUN"
+  },
+  "new_ui": {
+    "executed": 0,
+    "registered_scenarios": 2,
+    "status": "NOT_RUN"
+  },
+  "known_limitations": [
+    "Original S65 edge selection UI blocker not verified fixed",
+    "New face route and structured editor require native acceptance",
+    "Straight unchanged edge recovery only; curved/changed references require review",
+    "No measured Fusion feature parity percentage"
+  ]
+}

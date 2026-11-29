@@ -13,6 +13,15 @@
 
 namespace cad {
 
+// Fit one G0 surface to a unique closed edge loop (selection order independent); rejects gaps and invalid results.
+bool makeBoundaryPatch64(const std::vector<TopoDS_Edge>& edges,TopoDS_Face* result,QString* error=nullptr);
+
+// Explicit face-boundary route avoids ambiguous projected edge picking. A valid
+// planar single-loop face is deep-copied exactly (including circular boundaries).
+// Nonplanar single-loop faces use the existing bounded G0 filling operation.
+// Inner loops are rejected rather than silently filled; output is transactional.
+bool makeFaceBoundaryPatch66(const TopoDS_Face& source,TopoDS_Face* result,QString* error=nullptr);
+
 // Builds a single ruled surface patch between two valid boundary edges.
 // The output is assigned only after OCCT reports a valid, non-zero-area face.
 bool makeRuledSurface(const TopoDS_Edge& firstBoundary,const TopoDS_Edge& secondBoundary,

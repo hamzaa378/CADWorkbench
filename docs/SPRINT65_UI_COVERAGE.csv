@@ -1,0 +1,32 @@
+scenario_id,phase,scoped_workflow,native_ui_status
+D52_contour,smoke,"Nominal contour review, export, invalidation",NOT_RUN
+D52_configuration,remaining,"Named configuration preview, export, reload, revision",NOT_RUN
+D52_root_limits,remaining,"Saved link recipe, analytical interval report, unchanged scene",NOT_RUN
+D52_60_drawing,remaining,"Drawing diagnostics, affected sheets and review",NOT_RUN
+D53_package_roundtrip,smoke,Publish and reopen shared package,NOT_RUN
+D54_revision_conflict,remaining,Conflicting or corrupt package rejection,NOT_RUN
+D53_56_profile_recipe,remaining,Exact revision profile recipe preview and apply,NOT_RUN
+D54_revolve,remaining,Selected-face revolve,NOT_RUN
+D57_multiloop,smoke,Multiple-loop sketch solid,NOT_RUN
+D58_hole_batch,remaining,Planar drilling batch,NOT_RUN
+D58_translation_pattern,remaining,Explicit translation copies,NOT_RUN
+D59_bend_band,remaining,Selected-face bend worksheet,NOT_RUN
+D60_selected_contour,remaining,Selected-face contour worksheet,NOT_RUN
+D61_tracked_profile,remaining,Tracked profile creation and editing,NOT_RUN
+D62_external_revision,remaining,External revision propagation and guards,NOT_RUN
+D63_fasteners,remaining,Trimmed-face fastener batch,NOT_RUN
+D63_flange,remaining,Exact edge flange solid,NOT_RUN
+D63_convex_pocket,remaining,Convex pocket worksheet,NOT_RUN
+D64_project_motion,remaining,Store/load/apply/clear project motion links,NOT_RUN
+D64_rigid_pattern,smoke,Rigid placements and interference,NOT_RUN
+D53_54_library_import,remaining,Library import and inspect,NOT_RUN
+D55_configured_extract,remaining,Configured package extraction,NOT_RUN
+D53_loft,remaining,Selected section loft,NOT_RUN
+D54_straight_sweep,remaining,Straight path sweep,NOT_RUN
+D54_join_copy,remaining,Separate Boolean join,NOT_RUN
+D54_intersect_copy,remaining,Separate Boolean intersect,NOT_RUN
+D55_inplace_cut,remaining,Guarded in-place cut,NOT_RUN
+D64_boundary_patch,remaining,Selected-edge boundary patch,NOT_RUN
+D55_hollow_loft_recipe,remaining,Hollow loft via native fixture recipe,NOT_RUN
+D55_closed_sweep_recipe,remaining,Closed sweep via native fixture recipe,NOT_RUN
+D56_two_bore_loft_recipe,remaining,Two-bore loft via native fixture recipe,NOT_RUN

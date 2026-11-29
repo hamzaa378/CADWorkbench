@@ -1,0 +1,71 @@
+{
+  "checkpoint": "Mega A Pass 2 S66\u201369",
+  "status": "SOURCE_CANDIDATE_NOT_NATIVE_VERIFIED",
+  "predecessor_archive_sha256": "2e9e9cdadecad632219e245b81764fbc9c0d8ba7f6bfb1dc7e20b5a4e15aff98",
+  "predecessor_manifest_sha256": "aecb3e2970a947d4d5bf66a270b8a4f20edb299576a962eca76887bb100ce013",
+  "python": {
+    "discovered": 1291,
+    "passed": 1288,
+    "failed": 0,
+    "skipped": 3,
+    "scope": "full unittest discovery after final implementation changes; before release metadata generation"
+  },
+  "cpp": {
+    "gcc_existing": {
+      "executed": 112,
+      "passed": 112,
+      "failed": 0,
+      "skipped": 0
+    },
+    "gcc_new": {
+      "executed": 1,
+      "passed": 1,
+      "failed": 0,
+      "assertions": 6021
+    },
+    "clang_new": {
+      "executed": 1,
+      "passed": 1,
+      "failed": 0,
+      "assertions": 6021
+    },
+    "clang_existing": "NOT_RUN_THIS_PASS"
+  },
+  "static": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 745,
+    "lines_scanned": 114060,
+    "cpp_files": 253,
+    "python_files": 285,
+    "powershell_files": 9,
+    "portable_regressions": 113,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 15607,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native": {
+    "registered_ctests": 130,
+    "executed": 0,
+    "status": "NOT_RUN"
+  },
+  "ui": {
+    "registered_candidate_scenarios": 5,
+    "new_scenarios": 3,
+    "executed": 0,
+    "plan_only": true,
+    "status": "NOT_RUN"
+  },
+  "known_limitations": [
+    "S65 original boundary selection blocker unresolved",
+    "native Qt/MSVC/OCCT not compiled here",
+    "mixed multi-loop output detached",
+    "topology-changing sketch batch and coordinated rebind unsupported",
+    "new UI scenarios unexecuted",
+    "no maturity percentage established"
+  ]
+}

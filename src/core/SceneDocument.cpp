@@ -1,6 +1,11 @@
 #include "SceneDocument.h"
+#include "MotionProject64.h"
 #include <BRepTools_WireExplorer.hxx>
 #include "PlanarEngineering60.h"
+#include "MechanicalGeometry63.h"
+#include <GC_MakeArcOfCircle.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
+#include <BRepClass_FaceClassifier.hxx>
 #include "ProfileFeature61.h"
 #include "ExternalComponent62.h"
 #include "LinkedFlatDevelopmentAudit.h"
@@ -8,6 +13,7 @@
 #include "RefoldGeometryAudit.h"   // direct owner: cad::refold::Bend/Audit/inspect
 #include "DirectionalHoleSpan.h"
 #include "AdaptiveMotionScan.h"
+#include "JointReassociation75.h"
 #include "JointMotionInterpolation.h"
 #include "JointKeyframeRateAudit.h"
 #include "DocumentAudit.h"
@@ -15,6 +21,10 @@
 #include "StockMaterialCompatibility.h"
 #include "SimultaneousProximity.h"
 #include "MotionSweptClearance.h"
+#include "TranslationMotionBound76.h"
+#include "RigidTreeMotionBound76.h"
+#include "LinkedTrackConsistency77.h"
+#include "ArticulatedPivot76.h"
 #include "AssemblyFitAudit.h"
 #include "LinkedBodyGraph.h"
 #include "MeshRepair.h"
@@ -48,6 +58,12 @@
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_MakePipe.hxx>
 #include <BRepAdaptor_Curve.hxx>
+#include "ExactReference68.h"
+#include "MultiLoopReview69.h"
+#include "CylinderJointAnchor71.h"
+#include "GeometryWitness74.h"
+#include "ComponentPattern71.h"
+#include "SubassemblyPattern74.h"
 #include <gp_Ax3.hxx>
 #include <TopoDS_Vertex.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
@@ -105,6 +121,7 @@
 #include <TopAbs_State.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopExp.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS_Wire.hxx>
 #include <NCollection_IndexedMap.hxx>
 #include <TopTools_ShapeMapHasher.hxx>
@@ -289,7 +306,7 @@ bool trackedProfileGeometry61(const SceneDocument& scene,const Part& owner,QStri
     return true;
 }
 
-// Recover only a geometrically unchanged, uniquely matching planar face.
+// Recover only a geometrically unchanged, uniquely matching analytic face.
 // This is not a general topological naming algorithm. Changed boundaries,
 // path edges and explicit inner-loop correspondence require manual review.
 bool recoverUnchangedFace61(const TopoDS_Shape& oldShape,const TopoDS_Shape& newShape,int oldIndex,int* newIndex,QString* error){
@@ -297,29 +314,86 @@ bool recoverUnchangedFace61(const TopoDS_Shape& oldShape,const TopoDS_Shape& new
     if(!newIndex||oldIndex<1)return fail("Invalid tracked profile face reference.");
     TopoDS_Face previous;int number=0;
     for(TopExp_Explorer it(oldShape,TopAbs_FACE);it.More();it.Next())if(++number==oldIndex){previous=TopoDS::Face(it.Current());break;}
-    if(previous.IsNull()||BRepAdaptor_Surface(previous,true).GetType()!=GeomAbs_Plane)return fail("Original planar face is unavailable.");
-    const auto plane=BRepAdaptor_Surface(previous,true).Plane();GProp_GProps original;BRepGProp::SurfaceProperties(previous,original);
+    if(previous.IsNull())return fail("Original face is unavailable.");
+    const BRepAdaptor_Surface originalSurface(previous,true);const auto kind=originalSurface.GetType();
+    if(kind!=GeomAbs_Plane&&kind!=GeomAbs_Cylinder&&kind!=GeomAbs_Cone&&kind!=GeomAbs_Sphere&&kind!=GeomAbs_Torus)return fail("Unsupported original surface; explicit rebind required.");
+    GProp_GProps original;BRepGProp::SurfaceProperties(previous,original);
     if(!std::isfinite(original.Mass())||original.Mass()<=1e-10)return fail("Invalid original face area.");
     const double tolerance=std::max(1e-7,original.Mass()*1e-8);int match=0;number=0;
     for(TopExp_Explorer it(newShape,TopAbs_FACE);it.More();it.Next()){
-        if(++number>256)return fail("Automatic planar-face recovery exceeds 256 candidates; rebind manually.");
+        if(++number>256)return fail("Automatic analytic-face recovery exceeds 256 candidates; rebind manually.");
         const auto candidate=TopoDS::Face(it.Current());
-        if(candidate.Orientation()!=previous.Orientation()||BRepAdaptor_Surface(candidate,true).GetType()!=GeomAbs_Plane)continue;
-        const auto other=BRepAdaptor_Surface(candidate,true).Plane();
-        if(plane.Distance(other.Location())>1e-7||plane.Axis().Direction().Dot(other.Axis().Direction())<1.-1e-10)continue;
+        if(candidate.Orientation()!=previous.Orientation())continue;
+        const BRepAdaptor_Surface otherSurface(candidate,true);if(otherSurface.GetType()!=kind)continue;
+        if(kind==GeomAbs_Plane){const auto plane=originalSurface.Plane(),other=otherSurface.Plane();if(plane.Distance(other.Location())>1e-7||plane.Axis().Direction().Dot(other.Axis().Direction())<1.-1e-10)continue;}
+        // For curved analytic faces, equality of the entire trimmed common
+        // surface below is mandatory; centre and area alone cannot establish it.
         GProp_GProps props;BRepGProp::SurfaceProperties(candidate,props);
         if(!std::isfinite(props.Mass())||std::abs(props.Mass()-original.Mass())>tolerance||props.CentreOfMass().Distance(original.CentreOfMass())>1e-7)continue;
         BRepAlgoAPI_Common common(previous,candidate);common.Build();
-        if(!common.IsDone()||common.HasErrors()||common.Shape().IsNull())return fail("Cannot prove planar-face overlap; rebind manually.");
+        if(!common.IsDone()||common.HasErrors()||common.Shape().IsNull())return fail("Cannot prove complete face overlap; rebind manually.");
         GProp_GProps shared;BRepGProp::SurfaceProperties(common.Shape(),shared);
         if(!std::isfinite(shared.Mass())||std::abs(shared.Mass()-original.Mass())>tolerance||std::abs(shared.Mass()-props.Mass())>tolerance)continue;
         if(match)return fail("Multiple equivalent face candidates; explicit rebind required.");
         match=number;
     }
-    if(!match)return fail("Selected planar face changed or disappeared; explicit rebind required.");
+    if(!match)return fail(kind==GeomAbs_Plane?"Selected planar face changed or disappeared; explicit rebind required.":"Selected analytic face changed or disappeared; explicit rebind required.");
     *newIndex=match;return true;
 }
-bool rebindProfileInputs61(const QVector<Part>& before,const QVector<Part>& after,ProfileSolidRequest54* request,QString* error){
+// Recover a sweep edge only if its complete directed straight segment is
+// unchanged. Ignore repeated traversals of the same OCCT edge; coincident
+// but distinct edges remain ambiguous. Unchanged analytic circular arcs may
+// also be recovered; reversed and unsupported curves fail closed.
+bool recoverUnchangedStraightEdge68(const TopoDS_Shape& oldShape,const TopoDS_Shape& newShape,int oldIndex,int* newIndex,QString* error){
+    auto fail=[&](const QString& why){if(error)*error=why;return false;};
+    if(!newIndex||oldIndex<1)return fail("Invalid sweep path reference.");
+    auto segment=[](TopoDS_Edge edge,exact68::Segment* result){
+        if(edge.IsNull()||BRep_Tool::Degenerated(edge)||BRepAdaptor_Curve(edge).GetType()!=GeomAbs_Line)return false;
+        edge.Orientation(TopAbs_FORWARD);TopoDS_Vertex a,b;TopExp::Vertices(edge,a,b,true);
+        if(a.IsNull()||b.IsNull())return false;const auto p=BRep_Tool::Pnt(a),q=BRep_Tool::Pnt(b);
+        *result={{p.X(),p.Y(),p.Z()},{q.X(),q.Y(),q.Z()}};return exact68::valid(*result);
+    };
+    TopoDS_Edge previous;int n=0;
+    for(TopExp_Explorer it(oldShape,TopAbs_EDGE);it.More();it.Next())if(++n==oldIndex){previous=TopoDS::Edge(it.Current());break;}
+    auto arc=[](TopoDS_Edge edge,exact68::CircularArc* result){
+        if(edge.IsNull()||BRep_Tool::Degenerated(edge))return false;
+        edge.Orientation(TopAbs_FORWARD);BRepAdaptor_Curve curve(edge);
+        if(curve.GetType()!=GeomAbs_Circle)return false;
+        const auto circle=curve.Circle();const auto center=circle.Location();const auto axis=circle.Axis().Direction();
+        const double start=curve.FirstParameter(),end=curve.LastParameter();
+        if(!std::isfinite(start)||!std::isfinite(end)||end<=start)return false;
+        const auto point=[](const gp_Pnt& p)->exact68::Point{return {p.X(),p.Y(),p.Z()};};
+        *result={point(center),{axis.X(),axis.Y(),axis.Z()},point(curve.Value(start)),point(curve.Value(start+(end-start)*.5)),point(curve.Value(end)),circle.Radius(),end-start};
+        return exact68::validArc(*result);
+    };
+    auto spline=[](TopoDS_Edge edge,witness74::Spline* result){
+        if(edge.IsNull()||BRep_Tool::Degenerated(edge))return false;
+        edge.Orientation(TopAbs_FORWARD);BRepAdaptor_Curve curve(edge);
+        if(curve.GetType()!=GeomAbs_BSplineCurve)return false;
+        const auto bs=curve.BSpline();if(bs.IsNull()||bs->NbPoles()>256||bs->NbKnots()>256)return false;
+        witness74::Spline w;w.degree=bs->Degree();w.periodic=bs->IsPeriodic();w.first=curve.FirstParameter();w.last=curve.LastParameter();
+        for(int i=1;i<=bs->NbPoles();++i){const auto p=bs->Pole(i);w.poles.push_back({p.X(),p.Y(),p.Z()});w.weights.push_back(bs->Weight(i));}
+        for(int i=1;i<=bs->NbKnots();++i){w.knots.push_back(bs->Knot(i));w.multiplicities.push_back(bs->Multiplicity(i));}
+        if(!witness74::valid(w))return false;*result=std::move(w);return true;
+    };
+    exact68::Segment prior;exact68::CircularArc priorArc;witness74::Spline priorSpline;
+    const bool isLine=segment(previous,&prior);
+    const bool isArc=!isLine&&arc(previous,&priorArc);
+    if(!isLine&&!isArc&&!spline(previous,&priorSpline))return fail("Sweep path changed; recovery requires an unchanged straight edge, circular arc or supported directed B-spline.");
+    std::vector<TopoDS_Edge> distinct;std::vector<exact68::Candidate> candidates;std::vector<exact68::ArcCandidate> arcs;std::vector<witness74::SplineCandidate> splines;n=0;
+    for(TopExp_Explorer it(newShape,TopAbs_EDGE);it.More();it.Next()){
+        if(++n>4096)return fail("Sweep path changed; traversal exceeds the reviewed search bound.");
+        const auto edge=TopoDS::Edge(it.Current());if(std::any_of(distinct.begin(),distinct.end(),[&](const auto& e){return e.IsSame(edge);}))continue;
+        distinct.push_back(edge);if(distinct.size()>256)return fail("Sweep path changed; too many candidate edges for automatic recovery.");
+        if(isLine){exact68::Segment next;if(segment(edge,&next))candidates.push_back({n,next});}
+        else if(isArc){exact68::CircularArc next;if(arc(edge,&next))arcs.push_back({n,next});}
+        else{witness74::Spline next;if(spline(edge,&next))splines.push_back({n,std::move(next)});}
+    }
+    if(!(isLine?exact68::uniqueDirectedMatch(prior,candidates,newIndex):isArc?exact68::uniqueArcMatch(priorArc,arcs,newIndex):witness74::uniqueSpline(priorSpline,splines,newIndex)))return fail("Sweep path changed, reversed or ambiguous; explicit rebind required.");
+    return true;
+}
+bool rebindProfileInputs61(const QVector<Part>& before,const QVector<Part>& after,ProfileSolidRequest54* request,QString* error,
+        const QString& owner={},const SceneDocument::StagedTopologySelector71& selector={}){
     auto fail=[&](const QString& text){if(error)*error=text;return false;};
     auto findPart=[](const QVector<Part>& parts,const QString& id)->const Part*{
         const auto it=std::find_if(parts.cbegin(),parts.cend(),[&](const Part& p){return p.id==id;});return it==parts.cend()?nullptr:&*it;
@@ -330,10 +404,24 @@ bool rebindProfileInputs61(const QVector<Part>& before,const QVector<Part>& afte
             if(current->geometryToken==ref.geometryToken)continue;
             if(!request->innerLoopOrder.isEmpty())return fail("Explicit loft bore correspondence requires manual rebind after a section revision.");
             const auto* prior=findPart(before,ref.partId);if(!prior||prior->geometryToken!=ref.geometryToken)return fail("Original section revision is unavailable; rebind manually.");
-            int index=0;if(!recoverUnchangedFace61(prior->shape,current->shape,ref.faceIndex,&index,error))return false;
+            int index=0;if(!recoverUnchangedFace61(prior->shape,current->shape,ref.faceIndex,&index,error)){
+                if(!selector)return false;
+                index=selector(owner,*current,true,ref.faceIndex);
+                if(index<=0)return fail("Staged face replacement cancelled or invalid.");
+            }
             ref.faceIndex=index;ref.geometryToken=current->geometryToken;
         }
-        for(const auto& ref:request->path){const auto* current=findPart(after,ref.partId);if(!current||current->geometryToken!=ref.geometryToken)return fail("Sweep path changed; explicit rebind required.");}
+        for(auto& ref:request->path){
+            const auto* current=findPart(after,ref.partId);if(!current)return fail("Sweep path changed; source missing.");
+            if(current->geometryToken==ref.geometryToken)continue;
+            const auto* prior=findPart(before,ref.partId);if(!prior||prior->geometryToken!=ref.geometryToken)return fail("Sweep path changed; original revision unavailable.");
+            int index=0;if(!recoverUnchangedStraightEdge68(prior->shape,current->shape,ref.edgeIndex,&index,error)){
+                if(!selector)return false;
+                index=selector(owner,*current,false,ref.edgeIndex);
+                if(index<=0)return fail("Staged edge replacement cancelled or invalid.");
+            }
+            ref.edgeIndex=index;ref.geometryToken=current->geometryToken;
+        }
         if(request->resultMode!=ProfileResult54::NewBody){
             const auto* target=findPart(after,request->targetId);if(!target||target->isSurfaceBody)return fail("Tracked Boolean target missing or not solid.");
             if(target->geometryToken!=request->targetToken){const auto* prior=findPart(before,request->targetId);if(!prior||prior->geometryToken!=request->targetToken)return fail("Original Boolean target revision is unavailable.");request->targetToken=target->geometryToken;}
@@ -1036,7 +1124,7 @@ void SceneDocument::checkpoint() {
     }
     undo_.append({std::move(snapshotParts), drawingReadinessPolicy_, revision_,
                   liveRigidMateFixed_, liveRigidMates_,
-                  liveArticulatedFixed_,liveArticulatedJoints_,liveArticulatedReferencePoses_});
+                  liveArticulatedFixed_,liveArticulatedJoints_,liveArticulatedReferencePoses_,motionLinks64_});
     if (undo_.size() > kHistoryDepth) undo_.removeFirst();
     redo_.clear();
     revision_ = nextRevision_++;
@@ -1522,6 +1610,16 @@ bool SceneDocument::reviewTrackedProfile61(const QString& id,const ProfileSolidR
     if(owner->profileFeature61.value("outputToken").toString()!=owner->geometryToken){setError(error,"Result was directly modified. Restore or detach its definition before editing.");return false;}
     ProfileSolidRequest54 validated;QString token;const auto encoded=profile61::encode(id,owner->geometryToken,request);
     if(!profile61::decode(encoded,id,&token,&validated,error))return false;
+    // An unchanged reviewed recipe must not invalidate drawings or linked
+    // dependents merely because the parameter dialog was opened and accepted.
+    if(encoded==owner->profileFeature61){
+        try{
+            if(!trackedProfileCurrent61(id,error)||!trackedProfileGeometry61(*this,*owner,error))return false;
+            if(preview)*preview=owner->shape;
+            if(error)error->clear();return true;
+        }catch(const Standard_Failure& e){setError(error,QStringLiteral("Tracked profile verification: %1").arg(e.what()));return false;}
+         catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));return false;}
+    }
     QVector<Part> candidate=parts_;
     auto it=std::find_if(candidate.begin(),candidate.end(),[&](const Part& p){return p.id==id;});
     it->profileFeature61=encoded;
@@ -3089,6 +3187,7 @@ bool SceneDocument::makeComponent(const QString& id,const QString& componentName
 
 bool SceneDocument::insertComponentOccurrence(const QString& sourceBodyId,double x,double y,double z,QString* error) {
     const Part* source = find(sourceBodyId);
+    if(source&&(!source->componentPattern71.isEmpty()||!source->subassemblyPattern74.isEmpty())){setError(error,"Select the reviewed pattern source, not a generated copy.");return false;}
     if(source&&!source->externalComponent62.isEmpty()){setError(error,"Use the external model revision workflow or detach its family first.");return false;}
     if (!source) { setError(error,"Source body not found."); return false; }
     if (source->componentDefinitionId.isEmpty()) { setError(error,"Make the source body a component before inserting occurrences."); return false; }
@@ -3163,7 +3262,13 @@ bool SceneDocument::setFreeOccurrenceOrientation(const QString& bodyId,double ro
 }
 
 bool SceneDocument::synchronizeComponentOccurrences(const QString& sourceBodyId,QString* error) {
+    const auto* source=find(sourceBodyId);
+    if(source&&!source->externalComponent62.isEmpty()){setError(error,"Use reviewed external component revision update.");return false;}
+    return synchronizeComponentOccurrencesImpl74(sourceBodyId,error,false);
+}
+bool SceneDocument::synchronizeComponentOccurrencesImpl74(const QString& sourceBodyId,QString* error,bool deferAnchorCheck) {
     const Part* source=find(sourceBodyId);
+    if(source&&(!source->componentPattern71.isEmpty()||!source->subassemblyPattern74.isEmpty())){setError(error,"Select the reviewed pattern source, not a generated copy.");return false;}
     if(source&&!source->externalComponent62.isEmpty()){setError(error,"Use the external model revision workflow or detach its family first.");return false;}
     if(!source||source->componentDefinitionId.isEmpty()){
         setError(error,"Select a saved component occurrence to update its reusable definition.");return false;
@@ -3172,6 +3277,7 @@ bool SceneDocument::synchronizeComponentOccurrences(const QString& sourceBodyId,
     for(int i=0;i<parts_.size();++i)
         if(parts_[i].componentDefinitionId==source->componentDefinitionId&&parts_[i].id!=sourceBodyId)targets.append(i);
     if(targets.isEmpty())return true;
+    for(int index:targets)if(!parts_[index].componentPattern71.isEmpty()||!parts_[index].subassemblyPattern74.isEmpty()){setError(error,"Use reviewed pattern refresh for patterned occurrences before synchronizing the rest of this family.");return false;}
     // Translation-only synchronization cannot preserve a driven revolute pose.
     if(hasDrivenRevoluteAncestor(*source,parts_)){
         setError(error,"Reset revolute joints to zero before synchronizing component occurrences.");return false;
@@ -3190,9 +3296,9 @@ bool SceneDocument::synchronizeComponentOccurrences(const QString& sourceBodyId,
             if(!validShape(updated,error))return false;
             updates.append({index,updated});
         }
-        checkpoint();
+        QVector<Part> candidate=parts_;
         for(const Update& update:updates){
-            Part& occurrence=parts_[update.index];occurrence.shape=update.shape;
+            Part& occurrence=candidate[update.index];occurrence.shape=update.shape;
             occurrence.geometryToken=QUuid::createUuid().toString(QUuid::WithoutBraces);
             // Reusable instances share the definition's BOM and material data
             // as well as its geometry. Placement and visibility remain local
@@ -3201,7 +3307,8 @@ bool SceneDocument::synchronizeComponentOccurrences(const QString& sourceBodyId,
             occurrence.componentName=source->componentName;
             occurrence.color=source->color;
         }
-        return true;
+        SceneDocument staged;staged.parts_=candidate;if(!deferAnchorCheck&&!staged.validateCylinderJointAnchors71(error))return false;
+        checkpoint();parts_=std::move(candidate);return true;
     }catch(const Standard_Failure& e){setError(error,QStringLiteral("Component-definition update failed: %1").arg(e.what()));}
     catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));}
     return false;
@@ -3309,6 +3416,7 @@ bool SceneDocument::addRigidJoint(const QString& parentBodyId,const QString& chi
     if(!parent||!child||parent==child||parent->componentDefinitionId.isEmpty()||child->componentDefinitionId.isEmpty()){
         setError(error,"Rigid joints require two different component occurrences in the current scene.");return false;
     }
+    if(!parent->subassemblyPattern74.isEmpty()||!child->subassemblyPattern74.isEmpty()){setError(error,"Detach the reviewed subassembly pattern before changing its joint topology.");return false;}
     if(!child->assemblyJointType.isEmpty()) {setError(error,"The child occurrence already belongs to a joint.");return false;}
     for(const Part* cursor=parent;cursor;){
         if(cursor->id==childBodyId){setError(error,"Assembly joints cannot create a cycle.");return false;}
@@ -3328,6 +3436,7 @@ bool SceneDocument::addRevoluteJoint(const QString& parentBodyId,const QString& 
     if(!parent||!child||parent==child||parent->componentDefinitionId.isEmpty()||child->componentDefinitionId.isEmpty()){
         setError(error,"Revolute joints require two different component occurrences in the current scene.");return false;
     }
+    if(!parent->subassemblyPattern74.isEmpty()||!child->subassemblyPattern74.isEmpty()){setError(error,"Detach the reviewed subassembly pattern before changing its joint topology.");return false;}
     if(!child->assemblyJointType.isEmpty()){setError(error,"The child occurrence already belongs to a joint.");return false;}
     if(!finiteOffset(originX)||!finiteOffset(originY)||!finiteOffset(originZ)||!std::isfinite(axisLength)||axisLength<1e-9||
        !std::isfinite(minimumDegrees)||!std::isfinite(maximumDegrees)||minimumDegrees<-3600||maximumDegrees>3600||
@@ -3348,7 +3457,100 @@ bool SceneDocument::addRevoluteJoint(const QString& parentBodyId,const QString& 
     return true;
 }
 
+namespace {
+joint71::Cylinder cylinderWitness71(const CylindricalFaceMeasurement& m){return {{m.originX,m.originY,m.originZ},{m.axisX,m.axisY,m.axisZ},m.radiusMm};}
+bool shapeHasCylinder71(const TopoDS_Shape& shape,const joint71::Cylinder& saved){
+    int count=0;
+    for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next()){
+        if(++count>4096)return false;
+        BRepAdaptor_Surface surface(TopoDS::Face(it.Current()),true);if(surface.GetType()!=GeomAbs_Cylinder)continue;
+        const auto c=surface.Cylinder();const auto p=c.Location();const auto a=c.Axis().Direction();
+        if(joint71::matches(saved,{{p.X(),p.Y(),p.Z()},{a.X(),a.Y(),a.Z()},c.Radius()}))return true;
+    }return false;
+}
+}
+namespace {
+bool planeFace74(const TopoDS_Shape& shape,int index,witness74::Plane* out){
+    if(index<1||index>4096||!out)return false;int n=0;
+    for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next())if(++n==index){
+        BRepAdaptor_Surface surface(TopoDS::Face(it.Current()),true);if(surface.GetType()!=GeomAbs_Plane)return false;
+        const auto plane=surface.Plane();const auto p=plane.Location();const auto a=plane.Axis().Direction();
+        *out={{p.X(),p.Y(),p.Z()},{a.X(),a.Y(),a.Z()}};return witness74::valid(*out);
+    }return false;
+}
+bool shapeHasPlane74(const TopoDS_Shape& shape,const witness74::Plane& saved){
+    int count=0;for(TopExp_Explorer it(shape,TopAbs_FACE);it.More();it.Next()){
+        if(++count>4096)return false;
+        BRepAdaptor_Surface surface(TopoDS::Face(it.Current()),true);if(surface.GetType()!=GeomAbs_Plane)continue;
+        const auto plane=surface.Plane();const auto p=plane.Location();const auto a=plane.Axis().Direction();
+        if(witness74::coplanar(saved,{{p.X(),p.Y(),p.Z()},{a.X(),a.Y(),a.Z()}}))return true;
+    }return false;
+}
+bool rigidAnchorValid74(const Part& child,const Part* parent){
+    if(!child.jointPlaneAnchor74)return true;
+    const witness74::Plane w{{child.jointOriginX,child.jointOriginY,child.jointOriginZ},{child.jointAxisX,child.jointAxisY,child.jointAxisZ}};
+    return parent&&child.assemblyJointType=="Rigid"&&shapeHasPlane74(parent->shape,w)&&shapeHasPlane74(child.shape,w);
+}
+}
+bool SceneDocument::bindRigidPlaneJoint74(const FaceReference& parentRef,const FaceReference& childRef,quint64 revision,QString* error){
+    auto fail=[&](const QString& reason){setError(error,reason);return false;};
+    if(revision!=documentRevisionSerial()||parentRef.partId==childRef.partId||hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork())return fail("Select two current planar faces in a tree-jointed scene.");
+    const auto* parent=find(parentRef.partId);const auto* child=find(childRef.partId);
+    if(!parent||!child||parent->geometryToken!=parentRef.geometryToken||child->geometryToken!=childRef.geometryToken||parent->isSurfaceBody||child->isSurfaceBody||parent->componentDefinitionId.isEmpty()||child->componentDefinitionId.isEmpty())return fail("Rigid plane anchors require current solid component faces.");
+    const bool existing=!child->assemblyJointType.isEmpty();
+    if(existing&&(child->assemblyJointType!="Rigid"||child->assemblyJointParentBodyId!=parent->id))return fail("Reassociation requires the existing rigid parent.");
+    for(const auto& p:parts_)if((p.id==parent->id||p.id==child->id||(!p.assemblyPath.isEmpty()&&(p.assemblyPath==parent->assemblyPath||p.assemblyPath==child->assemblyPath)))&&(!p.industrialStageRecipe36.isEmpty()||!p.cartesianMachineRecipe37.isEmpty()||!p.industrialRobotRecipe38.isEmpty()||!p.bridgeGantryRecipe40.isEmpty()||!p.frameMemberRecipe41.isEmpty()))return fail("Use the generated assembly revision workflow for receipt-bearing components.");
+    try{
+        witness74::Plane a,b;if(!planeFace74(parent->shape,parentRef.faceIndex,&a)||!planeFace74(child->shape,childRef.faceIndex,&b)||!witness74::coplanar(a,b))return fail("Selected planar faces must share the same infinite plane; no implicit alignment is performed.");
+        if(!finiteOffset(a.point[0])||!finiteOffset(a.point[1])||!finiteOffset(a.point[2]))return fail("Rigid anchor origin is outside the supported range.");
+        SceneDocument staged;staged.parts_=parts_;
+        if(!existing&&!staged.addRigidJoint(parentRef.partId,childRef.partId,error))return false;
+        for(auto& p:staged.parts_)if(p.id==childRef.partId){p.jointPlaneAnchor74=true;p.jointOriginX=a.point[0];p.jointOriginY=a.point[1];p.jointOriginZ=a.point[2];p.jointAxisX=a.normal[0];p.jointAxisY=a.normal[1];p.jointAxisZ=a.normal[2];break;}
+        if(!staged.validateCylinderJointAnchors71(error))return false;
+        QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(staged,{parentRef.partId,childRef.partId},0,&pairs,error))return false;
+        for(const auto& pair:pairs)if(pair.status==fit::Status::Interference)return fail("Rigid plane binding rejected: solid overlap.");
+        checkpoint();parts_=std::move(staged.parts_);if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::validateCylinderJointAnchors71(QString* error) const{
+    try{for(const auto& child:parts_){
+        if(!rigidAnchorValid74(child,find(child.assemblyJointParentBodyId))){setError(error,"Rigid plane witness no longer matches current geometry: "+child.name);return false;}
+        if(child.jointParentCylinderRadius71==0&&child.jointChildCylinderRadius71==0)continue;
+        const auto* parent=find(child.assemblyJointParentBodyId);
+        const joint71::Vec p{child.jointOriginX,child.jointOriginY,child.jointOriginZ},a{child.jointAxisX,child.jointAxisY,child.jointAxisZ};
+        if(!parent||(child.assemblyJointType!="Revolute"&&child.assemblyJointType!="Prismatic")||!shapeHasCylinder71(parent->shape,{p,a,child.jointParentCylinderRadius71})||!shapeHasCylinder71(child.shape,{p,a,child.jointChildCylinderRadius71})){
+            setError(error,"Cylindrical joint anchor no longer matches current geometry: "+child.name+". Reassociate the selected cylindrical faces before driving motion.");return false;
+        }
+    }}catch(const Standard_Failure& e){setError(error,QString::fromUtf8(e.what()));return false;}catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));return false;}
+    if(error)error->clear();return true;
+}
+bool SceneDocument::bindCylinderJoint71(const FaceReference& parentRef,const FaceReference& childRef,double minimum,double maximum,quint64 revision,QString* error,bool prismatic){
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(revision!=documentRevisionSerial()||parentRef.partId==childRef.partId)return fail("Select distinct current cylindrical faces and restart stale reviews.");
+    const auto* parent=find(parentRef.partId);const auto* child=find(childRef.partId);
+    if(!parent||!child||parent->componentDefinitionId.isEmpty()||child->componentDefinitionId.isEmpty()||parent->isSurfaceBody||child->isSurfaceBody)return fail("Cylindrical joints require two solid component occurrences.");
+    const bool existing=!child->assemblyJointType.isEmpty();
+    if(existing&&(child->assemblyJointType!=(prismatic?"Prismatic":"Revolute")||child->assemblyJointParentBodyId!=parentRef.partId))return fail("Reassociation requires the same parent and the same joint type.");
+    auto inLive=[&](const QString& id){return liveArticulatedReferencePoses_.contains(id)||id==liveRigidMateFixed_||std::any_of(liveRigidMates_.cbegin(),liveRigidMates_.cend(),[&](const auto& j){return j.parentBodyId==id||j.childBodyId==id;});};
+    if(inLive(parentRef.partId)||inLive(childRef.partId))return fail("Cylindrical tree joints cannot overlap live network members.");
+    // Generated assemblies have their own revision workflow and coordinate
+    // receipts. Do not rewrite their axes independently of those recipes.
+    for(const auto& p:parts_)if((p.id==parent->id||p.id==child->id||(!p.assemblyPath.isEmpty()&&(p.assemblyPath==parent->assemblyPath||p.assemblyPath==child->assemblyPath)))&&(!p.industrialStageRecipe36.isEmpty()||!p.cartesianMachineRecipe37.isEmpty()||!p.industrialRobotRecipe38.isEmpty()||!p.bridgeGantryRecipe40.isEmpty()||!p.frameMemberRecipe41.isEmpty()))return fail("Use the generated assembly revision workflow for receipt-bearing components.");
+    CylindricalFaceMeasurement pm,cm;if(!measureCylindricalFace(parentRef,&pm,error)||!measureCylindricalFace(childRef,&cm,error))return false;
+    const auto a=cylinderWitness71(pm),b=cylinderWitness71(cm);if(!joint71::coaxial(a,b))return fail("Selected cylinders are not coaxial. Align occurrences first; no implicit movement is performed.");
+    auto direction=a.axis;auto origin=a.point;
+    if(existing){const joint71::Vec previousAxis{child->jointAxisX,child->jointAxisY,child->jointAxisZ};if(std::abs(prismatic?child->jointTranslationMm:child->jointAngleDegrees)>1e-9&&!joint71::coaxial({{child->jointOriginX,child->jointOriginY,child->jointOriginZ},previousAxis,1},a))return fail("Changing the joint axis line requires a zero-coordinate pose; radius-only reassociation can preserve the current coordinate.");if(joint71::dot(direction,previousAxis)<0)for(auto& x:direction)x=-x;
+        origin=joint71::project({child->jointOriginX,child->jointOriginY,child->jointOriginZ},a);}
+    if(!joint71::finite(origin)||!finiteOffset(origin[0])||!finiteOffset(origin[1])||!finiteOffset(origin[2]))return fail("Reassociated joint origin is out of range.");
+    if(existing&&(hasMotionLinks64()||!child->jointMotionKeyframes.isEmpty())&&(!joint71::coaxial({{child->jointOriginX,child->jointOriginY,child->jointOriginZ},{child->jointAxisX,child->jointAxisY,child->jointAxisZ},1},a)||!joint71::matches({{child->jointOriginX,child->jointOriginY,child->jointOriginZ},{child->jointAxisX,child->jointAxisY,child->jointAxisZ},child->jointParentCylinderRadius71},a)||!joint71::matches({{child->jointOriginX,child->jointOriginY,child->jointOriginZ},{child->jointAxisX,child->jointAxisY,child->jointAxisZ},child->jointChildCylinderRadius71},b)))return fail("Review or clear saved motion links before changing joint axis or cylindrical witness radii.");
+    SceneDocument staged;staged.parts_=parts_;
+    if(!existing&&!(prismatic?staged.addPrismaticJoint(parentRef.partId,childRef.partId,direction[0],direction[1],direction[2],minimum,maximum,error):staged.addRevoluteJoint(parentRef.partId,childRef.partId,origin[0],origin[1],origin[2],direction[0],direction[1],direction[2],minimum,maximum,error)))return false;
+    for(auto& p:staged.parts_)if(p.id==childRef.partId){p.jointOriginX=origin[0];p.jointOriginY=origin[1];p.jointOriginZ=origin[2];p.jointAxisX=direction[0];p.jointAxisY=direction[1];p.jointAxisZ=direction[2];p.jointParentCylinderRadius71=a.radius;p.jointChildCylinderRadius71=b.radius;break;}
+    if(!staged.validateCylinderJointAnchors71(error))return false;
+    checkpoint();parts_=std::move(staged.parts_);if(error)error->clear();return true;
+}
 bool SceneDocument::driveRevoluteJoint(const QString& childBodyId,double angleDegrees,QString* error) {
+    if(!validateCylinderJointAnchors71(error))return false;
     Part* child=nullptr;for(Part& part:parts_)if(part.id==childBodyId){child=&part;break;}
     if(!child||child->assemblyJointType!=QStringLiteral("Revolute")||child->assemblyJointParentBodyId.isEmpty()){
         setError(error,"Select an occurrence with a saved revolute joint.");return false;
@@ -3417,6 +3619,7 @@ bool SceneDocument::addPrismaticJoint(const QString& parentBodyId,const QString&
     if(!parent||!child||parent==child||parent->componentDefinitionId.isEmpty()||child->componentDefinitionId.isEmpty()){
         setError(error,"Prismatic joints require two different component occurrences in the current scene.");return false;
     }
+    if(!parent->subassemblyPattern74.isEmpty()||!child->subassemblyPattern74.isEmpty()){setError(error,"Detach the reviewed subassembly pattern before changing its joint topology.");return false;}
     if(!child->assemblyJointType.isEmpty()){setError(error,"The child occurrence already belongs to a joint.");return false;}
     if(!finiteOffset(parent->placementX)||!finiteOffset(parent->placementY)||!finiteOffset(parent->placementZ)){
         setError(error,"Prismatic joint origin would exceed the supported coordinate range.");return false;
@@ -3439,6 +3642,7 @@ bool SceneDocument::addPrismaticJoint(const QString& parentBodyId,const QString&
 }
 
 bool SceneDocument::drivePrismaticJoint(const QString& childBodyId,double offsetMm,QString* error) {
+    if(!validateCylinderJointAnchors71(error))return false;
     Part* child=nullptr;for(Part& part:parts_)if(part.id==childBodyId){child=&part;break;}
     if(!child||child->assemblyJointType!=QStringLiteral("Prismatic")||child->assemblyJointParentBodyId.isEmpty()){
         setError(error,"Select an occurrence with a saved prismatic joint.");return false;
@@ -3524,6 +3728,7 @@ bool SceneDocument::solveAssemblyPose(const QMap<QString,double>& jointPositions
         const Part* before=find(target.id);const Part* after=candidate.find(target.id);
         if(before->jointAngleDegrees!=after->jointAngleDegrees||before->jointTranslationMm!=after->jointTranslationMm){changed=true;break;}
     }
+    if(!candidate.validateCylinderJointAnchors71(error))return false;
     if(!changed)return true;
     checkpoint();parts_=std::move(candidate.parts_);return true;
 }
@@ -3533,7 +3738,7 @@ bool SceneDocument::solveAssemblyMates(const QString& parentId,const QString& ch
                                        bool attachRigidJoint,QString* error){
     const Part* parent=find(parentId);
     const Part* child=find(childId);
-    if(!parent||!child||parentId==childId||parent->componentDefinitionId.isEmpty()||
+    if(!parent||!child||!parent->subassemblyPattern74.isEmpty()||!child->subassemblyPattern74.isEmpty()||parentId==childId||parent->componentDefinitionId.isEmpty()||
        child->componentDefinitionId.isEmpty()||!child->assemblyJointType.isEmpty()||
        std::any_of(parts_.cbegin(),parts_.cend(),[&](const Part& part){
            return part.assemblyJointParentBodyId==childId;
@@ -4123,7 +4328,8 @@ bool SceneDocument::solveArticulatedAssemblyNetwork(const QString& fixedBodyId,
         link.child=static_cast<std::size_t>(ids.indexOf(joint.childBodyId));
         link.kind=joint.kind;link.childAtZero=joint.childAtZero;link.axis=joint.axis;
         link.initial=joint.initial;link.minimum=joint.minimum;
-        link.maximum=joint.maximum;link.driven=joint.driven;
+        link.maximum=joint.maximum;link.driven=joint.driven;link.pivot=joint.pivot;
+        if(joint.parentRadius76!=0||joint.childRadius76!=0){setError(error,"Create cylindrical live witnesses through the reviewed geometry binding workflow.");return false;}
         model.push_back(link);
     }
     for(const auto& id:ids){
@@ -4256,7 +4462,7 @@ bool SceneDocument::stageLiveArticulatedRegeneration(
     for(const auto& j:definitions){
         joints.push_back({static_cast<size_t>(ids.indexOf(j.parentBodyId)),
                           static_cast<size_t>(ids.indexOf(j.childBodyId)),j.kind,j.childAtZero,
-                          j.axis,j.initial,j.minimum,j.maximum,j.driven});
+                          j.axis,j.initial,j.minimum,j.maximum,j.driven,j.pivot});
     }
     articulated::Solution solved;std::string detail;
     if(!articulated::solveNetwork(static_cast<size_t>(ids.size()),0,joints,&solved,&detail)){
@@ -4331,6 +4537,17 @@ bool SceneDocument::stageLiveArticulatedRegeneration(
                 }
             present->geometryToken=generatedId();
             changed=true;
+        }
+        // Bound joints retain an analytic coaxial cylinder pair, not merely a
+        // numeric axis. Validate the actual staged B-reps after EVERY solve.
+        for(const auto& j:definitions)if(j.parentRadius76!=0||j.childRadius76!=0){
+            if((j.kind!=articulated::JointKind::Revolute&&j.kind!=articulated::JointKind::Prismatic)||!j.driven||!std::isfinite(j.parentRadius76)||!std::isfinite(j.childRadius76)||j.parentRadius76<=0||j.childRadius76<=0){setError(error,"Invalid live cylindrical witness definition.");return false;}
+            const int index=ids.indexOf(j.parentBodyId);if(index<0)return false;
+            const auto parentFrame=mates::multiply(anchor,solved.poses[static_cast<size_t>(index)]);
+            const auto p=mates::apply(parentFrame,j.pivot);const auto a=pivot76::direction(parentFrame,j.axis);
+            const auto pa=std::find_if(staged.cbegin(),staged.cend(),[&](const Part& body){return body.id==j.parentBodyId;});
+            const auto ch=std::find_if(staged.cbegin(),staged.cend(),[&](const Part& body){return body.id==j.childBodyId;});
+            if(pa==staged.cend()||ch==staged.cend()||!shapeHasCylinder71(pa->shape,{{p.x,p.y,p.z},{a.x,a.y,a.z},j.parentRadius76})||!shapeHasCylinder71(ch->shape,{{p.x,p.y,p.z},{a.x,a.y,a.z},j.childRadius76})){setError(error,"Live cylindrical witness no longer matches staged geometry; reassociate the joint before driving.");return false;}
         }
         *geometryChanged=changed;
         *stagedResult=std::move(staged);
@@ -4985,6 +5202,7 @@ bool sameArticulatedDefinition(const SceneDocument::ArticulatedNetworkJoint& a,
     if(!sameArticulatedConnection(a,b)||a.driven!=b.driven||
        a.initial!=b.initial||a.minimum!=b.minimum||a.maximum!=b.maximum||
        a.axis.x!=b.axis.x||a.axis.y!=b.axis.y||a.axis.z!=b.axis.z||
+       a.pivot.x!=b.pivot.x||a.pivot.y!=b.pivot.y||a.pivot.z!=b.pivot.z||a.parentRadius76!=b.parentRadius76||a.childRadius76!=b.childRadius76||
        a.childAtZero.translation.x!=b.childAtZero.translation.x||
        a.childAtZero.translation.y!=b.childAtZero.translation.y||
        a.childAtZero.translation.z!=b.childAtZero.translation.z)return false;
@@ -5249,6 +5467,100 @@ bool SceneDocument::removeLiveArticulatedNetwork(){
     if(!hasLiveArticulatedNetwork())return false;
     checkpoint();liveArticulatedFixed_.clear();liveArticulatedJoints_.clear();
     liveArticulatedReferencePoses_.clear();return true;
+}
+
+bool SceneDocument::reviewLiveMateReassociation74(const QMap<int,QPair<QString,QString>>& edits,double clearance,quint64 revision,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!report||revision!=documentRevisionSerial()||edits.isEmpty()||edits.size()>32||!fit::validThreshold(clearance))return fail("Invalid or stale live reassociation review.");
+    auto proposed=liveArticulatedJoints_;bool changed=false;
+    for(auto it=edits.cbegin();it!=edits.cend();++it){const auto& endpoints=it.value();if(!validArticulatedRebind(liveArticulatedFixed_,liveArticulatedReferencePoses_,liveArticulatedJoints_,it.key(),endpoints.first,endpoints.second,error))return false;
+        auto& joint=proposed[it.key()];changed=changed||joint.parentBodyId!=endpoints.first||joint.childBodyId!=endpoints.second;joint.parentBodyId=endpoints.first;joint.childBodyId=endpoints.second;}
+    QVector<Part> candidate;bool moved=false;if(!stageLiveArticulatedRegeneration(proposed,&candidate,&moved,error))return false;
+    SceneDocument staged;staged.parts_=std::move(candidate);QStringList solidIds;for(const auto& p:staged.parts_)if(!p.isSurfaceBody)solidIds<<p.id;
+    if(solidIds.size()<2||solidIds.size()>32)return fail("Strict whole-scene fit needs 2–32 solids, including hidden fixtures.");
+    QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(staged,solidIds,clearance,&pairs,error))return false;
+    for(const auto& pair:pairs)if(pair.status==fit::Status::Interference||(clearance>0&&pair.distanceMm+1e-8<clearance))return fail("Reassociation rejected by exact nominal fit: "+pair.firstName+" / "+pair.secondName);
+    const auto result=QString("Reviewed %1 live joint endpoint replacements in one full graph solve, with %2 exact nominal solid pairs. Joint kinds, indices, frames, limits and coordinates retained. Explicit endpoint reassociation; no automatic changed-face mate recovery or continuous collision proof.").arg(edits.size()).arg(pairs.size());
+    if(commit&&changed){checkpoint();if(moved)parts_=std::move(staged.parts_);liveArticulatedJoints_=std::move(proposed);}
+    *report=result;if(error)error->clear();return true;
+}
+
+// Geometry-authored live cylinder binding. Compute each new axis/pivot in the
+// solver's parent correction frame and compensate childAtZero at the CURRENT
+// coordinate. The whole closed graph must still solve without moving any body.
+bool SceneDocument::reviewLiveCylinderReassociation76(const QMap<int,QPair<FaceReference,FaceReference>>& edits,double clearance,quint64 revision,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!report||revision!=documentRevisionSerial()||!hasLiveArticulatedNetwork()||edits.isEmpty()||edits.size()>32||!fit::validThreshold(clearance))return fail("Invalid or stale live cylinder reassociation review.");
+    const auto* fixed=find(liveArticulatedFixed_);if(!fixed||!liveArticulatedReferencePoses_.contains(fixed->id))return fail("Missing live fixed reference.");
+    try{
+        auto proposed=liveArticulatedJoints_;
+        for(auto it=edits.cbegin();it!=edits.cend();++it){
+            if(it.key()<0||it.key()>=proposed.size())return fail("Invalid saved joint index.");
+            auto& j=proposed[it.key()];const auto& refs=it.value();
+            if(!j.driven||(j.kind!=articulated::JointKind::Revolute&&j.kind!=articulated::JointKind::Prismatic)||refs.first.partId!=j.parentBodyId||refs.second.partId!=j.childBodyId)return fail("Choose current faces on the existing endpoints of a driven revolute or prismatic joint.");
+            const auto* parent=find(j.parentBodyId);const auto* child=find(j.childBodyId);
+            if(!parent||!child||!liveArticulatedReferencePoses_.contains(parent->id)||!liveArticulatedReferencePoses_.contains(child->id))return fail("Missing joint references.");
+            const auto parentFrame=mates::multiply(toMateFrame(freeOccurrencePlacement(*parent)),mates::inverseRigid(liveArticulatedReferencePoses_.value(parent->id)));
+            const auto childFrame=mates::multiply(toMateFrame(freeOccurrencePlacement(*child)),mates::inverseRigid(liveArticulatedReferencePoses_.value(child->id)));
+            const auto priorPoint=mates::apply(parentFrame,j.pivot),priorAxis=pivot76::direction(parentFrame,j.axis);
+            auto resolve=[&](const Part& body,const FaceReference& ref,double oldRadius,joint71::Cylinder* out){
+                if(body.geometryToken!=ref.geometryToken)return false;
+                if(ref.faceIndex>0){CylindricalFaceMeasurement m;if(!measureCylindricalFace(ref,&m,error))return false;*out=cylinderWitness71(m);return true;}
+                if(ref.faceIndex!=0||oldRadius<=0)return false; // 0: unique same-axis automatic repair of a saved witness
+                const joint71::Cylinder prior{{priorPoint.x,priorPoint.y,priorPoint.z},{priorAxis.x,priorAxis.y,priorAxis.z},oldRadius};
+                if(shapeHasCylinder71(body.shape,prior)){*out=prior;return true;}
+                std::vector<joint71::Cylinder> candidates;int count=0;
+                for(TopExp_Explorer f(body.shape,TopAbs_FACE);f.More();f.Next()){if(++count>4096)return false;BRepAdaptor_Surface surface(TopoDS::Face(f.Current()),true);if(surface.GetType()!=GeomAbs_Cylinder)continue;const auto c=surface.Cylinder();const auto p=c.Location();const auto a=c.Axis().Direction();candidates.push_back({{p.X(),p.Y(),p.Z()},{a.X(),a.Y(),a.Z()},c.Radius()});}
+                return anchor75::uniqueSameAxis(prior,candidates,out);
+            };
+            joint71::Cylinder a,b;
+            if(!resolve(*parent,refs.first,j.parentRadius76,&a)||!resolve(*child,refs.second,j.childRadius76,&b))return fail("No unique current cylindrical witness; select explicit current faces.");
+            if(!joint71::coaxial(a,b))return fail("Replacement cylinders must be coaxial at the current pose.");
+            const auto inverseParent=mates::inverseRigid(parentFrame);
+            const auto relative=mates::multiply(inverseParent,childFrame);
+            auto axis=pivot76::direction(inverseParent,{a.axis[0],a.axis[1],a.axis[2]});
+            // Preserve the old drive's positive sense where possible. For a
+            // perpendicular replacement axis the selected direction is explicit.
+            if(axis.x*j.axis.x+axis.y*j.axis.y+axis.z*j.axis.z<0)axis={-axis.x,-axis.y,-axis.z};
+            const auto p=mates::apply(inverseParent,{a.point[0],a.point[1],a.point[2]});
+            j.axis=axis;j.pivot=p;j.parentRadius76=a.radius;j.childRadius76=b.radius;
+            j.childAtZero=pivot76::zeroForCurrent(j.kind,axis,p,j.initial,relative);
+        }
+        QVector<Part> candidate;bool moved=false;if(!stageLiveArticulatedRegeneration(proposed,&candidate,&moved,error))return false;
+        if(moved)return fail("Replacement graph does not preserve the current pose; no geometry or definitions changed.");
+        SceneDocument staged;staged.parts_=candidate;QStringList ids;for(const auto& p:candidate)if(!p.isSurfaceBody)ids<<p.id;
+        if(ids.size()<2||ids.size()>32)return fail("Whole-scene fit requires 2–32 solids.");
+        QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(staged,ids,clearance,&pairs,error))return false;
+        for(const auto& pair:pairs)if(pair.status==fit::Status::Interference||(clearance>0&&pair.distanceMm+1e-8<clearance))return fail("Live cylinder reassociation failed nominal fit: "+pair.firstName+" / "+pair.secondName);
+        if(commit){checkpoint();liveArticulatedJoints_=std::move(proposed);}
+        *report=QString("Reviewed %1 geometry-bound live joints. Current pose, drive coordinates, limits and component IDs preserved. %2 nominal solid pairs checked; future motion still requires clearance review.").arg(edits.size()).arg(pairs.size());if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
+bool SceneDocument::reviewLiveRigidFaceReassociation76(const QVector<RigidFaceEdit76>& edits,double clearance,quint64 revision,bool commit,QString* report,QString* error){
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!report||revision!=documentRevisionSerial()||!hasLiveRigidMateNetwork()||edits.isEmpty()||edits.size()>32||!fit::validThreshold(clearance))return fail("Invalid or stale live rigid face review.");
+    QVector<AssemblyNetworkMate> world;if(!liveRigidMateWorldDefinitions(&world,error))return false;
+    QSet<QString> seen;QSet<QString> networkIds;
+    for(const auto& link:world){networkIds.insert(link.parentBodyId);networkIds.insert(link.childBodyId);}
+    for(const auto& id:networkIds){const auto* p=find(id);if(!p||p->isSurfaceBody||p->hasParametricDefinition||p->hasConstrainedPolygonDefinition||p->hasShapeFeatureTree||p->hasInterleavedHistory||p->hasFoldedSheetMetalDefinition||p->hasLinkedBoolean||p->hasLinkedSketchExtrusion||p->hasInPlaceSketchFeature||!p->profileFeature61.isEmpty()||!p->externalComponent62.isEmpty()||!p->componentPattern71.isEmpty()||!p->subassemblyPattern74.isEmpty()||!p->industrialStageRecipe36.isEmpty()||!p->cartesianMachineRecipe37.isEmpty()||!p->industrialRobotRecipe38.isEmpty()||!p->bridgeGantryRecipe40.isEmpty()||!p->frameMemberRecipe41.isEmpty()||!p->linkedFoldedFlatSourceId.isEmpty())return fail("Use independent frozen components for this rigid mate workflow.");QStringList impacts;if(!linkedBodyImpact(id,&impacts,error))return false;for(const auto& dependent:impacts)if(dependent!=id)return fail("A network component has associative dependents.");}
+    try{for(const auto& edit:edits){
+        if(edit.link<0||edit.link>=world.size()||edit.constraint<0||size_t(edit.constraint)>=world[edit.link].constraints.size())return fail("Invalid live constraint index.");
+        const auto key=QString::number(edit.link)+":"+QString::number(edit.constraint);if(seen.contains(key))return fail("Duplicate constraint edit.");seen.insert(key);
+        auto& link=world[edit.link];auto& c=link.constraints[size_t(edit.constraint)];const auto* parent=find(link.parentBodyId);const auto* child=find(link.childBodyId);
+        if(!parent||!child||edit.parent.partId!=parent->id||edit.child.partId!=child->id||edit.parent.geometryToken!=parent->geometryToken||edit.child.geometryToken!=child->geometryToken)return fail("Face references are stale or do not match the selected connection.");
+        auto assign=[](mates::Vec3& point,mates::Vec3& axis,const joint71::Vec& p,const joint71::Vec& a){point={p[0],p[1],p[2]};const double sign=axis.x*a[0]+axis.y*a[1]+axis.z*a[2]<0?-1.:1.;axis={sign*a[0],sign*a[1],sign*a[2]};};
+        if(c.kind==mates::Kind::CoincidentPlane){witness74::Plane a,b;if(!planeFace74(parent->shape,edit.parent.faceIndex,&a)||!planeFace74(child->shape,edit.child.faceIndex,&b))return fail("Plane mates require two planar faces.");assign(c.parentPoint,c.parentDirection,a.point,a.normal);assign(c.childPoint,c.childDirection,b.point,b.normal);}
+        else if(c.kind==mates::Kind::CoaxialAxis){CylindricalFaceMeasurement a,b;if(!measureCylindricalFace(edit.parent,&a,error)||!measureCylindricalFace(edit.child,&b,error))return false;const auto pa=cylinderWitness71(a),ch=cylinderWitness71(b);assign(c.parentPoint,c.parentDirection,pa.point,pa.axis);assign(c.childPoint,c.childDirection,ch.point,ch.axis);}
+        else return fail("Point constraints need the existing explicit point editor.");
+    }
+    SceneDocument staged;staged.parts_=parts_;if(!staged.setLiveRigidMateNetwork(liveRigidMateFixed_,world,error))return false;
+    QStringList ids;for(const auto& p:staged.parts_)if(!p.isSurfaceBody)ids<<p.id;if(ids.size()<2||ids.size()>32)return fail("Whole-scene fit requires 2–32 solids.");
+    QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(staged,ids,clearance,&pairs,error))return false;
+    for(const auto& pair:pairs)if(pair.status==fit::Status::Interference||(clearance>0&&pair.distanceMm+1e-8<clearance))return fail("Rigid face reassociation failed nominal fit: "+pair.firstName+" / "+pair.secondName);
+    if(commit){checkpoint();parts_=std::move(staged.parts_);liveRigidMates_=std::move(staged.liveRigidMates_);}
+    *report=QString("Reviewed %1 planar/cylindrical mate observations in a full rigid graph solve; %2 whole-scene nominal solid pairs checked. Existing offsets and constraint kinds preserved; drawings remain subject to revision review.").arg(edits.size()).arg(pairs.size());if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
 }
 
 bool SceneDocument::setJointMotionKeyframes(const QString& childBodyId,const QVector<JointMotionKeyframe>& keyframes,QString* error) {
@@ -5586,6 +5898,121 @@ bool SceneDocument::scanAssemblyMotionAllPairs(double startSeconds,double endSec
         }
     }
     *contacts=std::move(candidate);return true;
+}
+
+bool SceneDocument::reviewMotionClearance74(double start,double end,int samples,double clearance,QString* report,QString* error) const{
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!report||!fit::validThreshold(clearance)||!std::isfinite(start)||!std::isfinite(end)||start<0||end>3600||end<=start||samples<2||samples>51)return fail("Invalid sampled motion clearance inputs.");
+    if(hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork()||hasMotionLinks64())return fail("Use the dedicated live or linked motion review for saved networks and transmission relationships. This scan evaluates ordinary saved joint tracks.");
+    QStringList ids;for(const auto& p:parts_)if(!p.isSurfaceBody){if(p.shape.IsNull())return fail("Missing solid geometry.");ids<<p.id;}
+    if(ids.size()<2||ids.size()>32)return fail("Use 2–32 solid occurrences, including hidden solids.");
+    QVector<double> times;if(!motionSampleTimes(parts_,start,end,samples,&times,error))return false;
+    if(times.size()*ids.size()*(ids.size()-1)/2>26000)return fail("Motion review exceeds 26000 pair evaluations; shorten the interval or reduce samples.");
+    QStringList evidence;int violations=0;double minimum=std::numeric_limits<double>::infinity();
+    for(double t:times){SceneDocument frame;frame.parts_=parts_;QString issue;if(!frame.evaluateAssemblyMotionStudy(t,&issue))return fail(issue);
+        QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(frame,ids,clearance,&pairs,&issue))return fail(issue);
+        for(const auto& pair:pairs){minimum=std::min(minimum,pair.distanceMm);
+            if(pair.status==fit::Status::Interference||(clearance>0&&pair.distanceMm+1e-8<clearance)){++violations;if(evidence.size()<100)evidence<<QString("%1 s | %2 / %3 | %4 mm | overlap %5 mm³").arg(t,0,'g',9).arg(pair.firstName,pair.secondName).arg(pair.distanceMm,0,'g',9).arg(pair.overlapVolumeMm3,0,'g',9);}}
+    }
+    *report=QString("%1 sampled poses (uniform + track knots), %2 solid pairs per pose. Minimum gap %3 mm. %4 violating pair-samples (first 100 shown).\nNo unsampled-interval or continuous clearance guarantee.\n").arg(times.size()).arg(ids.size()*(ids.size()-1)/2).arg(minimum,0,'g',9).arg(violations)+evidence.join('\n');if(error)error->clear();return true;
+}
+
+// Reuse the deterministic adaptive scheduler across the entire solid scene.
+// Bounds are derived from supported rigid-tree geometry, never sampled gaps. Unsupported motion remains uncertified.
+bool SceneDocument::reviewAdaptiveMotionClearance75(double start,double end,int seeds,int budget,double clearance,double margin,QString* report,QString* error) const{
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!report||!fit::validThreshold(clearance)||!fit::validThreshold(margin)||margin<clearance||!std::isfinite(start)||!std::isfinite(end)||start<0||end>3600||end<=start||seeds<2||seeds>51||budget<seeds||budget>256)return fail("Invalid adaptive motion inputs; refinement margin must cover required clearance.");
+    if(hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork())return fail("Adaptive review requires saved tree-joint tracks; use the dedicated live network review.");
+    QVector<TrackRatio47> linked;
+    if(hasMotionLinks64()&&!readMotionLinks64(&linked,error))return false;
+    QStringList ids;for(const auto& p:parts_)if(!p.isSurfaceBody){if(p.shape.IsNull())return fail("Missing solid geometry.");ids<<p.id;}
+    if(ids.size()<2||ids.size()>32)return fail("Use 2–32 solid occurrences, including hidden fixtures.");
+    const int pairCount=int(ids.size()*(ids.size()-1)/2);const int cap=std::min(budget,26000/pairCount);
+    QVector<double> times;if(!motionSampleTimes(parts_,start,end,seeds,&times,error))return false;
+    if(times.size()>cap)return fail("Mandatory uniform/keyframe poses exceed the pair budget; shorten the interval.");
+    motion::Settings settings;settings.maximumSamples=cap;settings.safetyClearanceMm=margin;
+    settings.coarseStepSeconds=(end-start)/std::max(2,seeds-1)/2.;settings.fineStepSeconds=settings.coarseStepSeconds/8.;
+    // Derive an independent whole-scene speed bound from the rigid tree,
+    // current conservative B-rep enclosures, ancestor joint origins and
+    // maximum keyframe rates. No bound is inferred from sampled distances.
+    std::vector<motion76::Node> nodes;bool supported=true;
+    try{for(const auto& p:parts_){
+        if(p.shape.IsNull()){supported=false;break;}
+        Bnd_Box bounds;BRepBndLib::Add(p.shape,bounds,false);if(bounds.IsVoid()||bounds.IsWhole()){supported=false;break;}
+        Standard_Real x0,y0,z0,x1,y1,z1;bounds.Get(x0,y0,z0,x1,y1,z1);
+        motion76::Node n;n.id=p.id.toStdString();n.parent=p.assemblyJointParentBodyId.toStdString();n.bounds={x0,y0,z0,x1,y1,z1};n.jointOrigin={p.jointOriginX,p.jointOriginY,p.jointOriginZ};n.axisLength=std::hypot(p.jointAxisX,p.jointAxisY,p.jointAxisZ);
+        if(p.assemblyJointType.isEmpty())n.kind=motion76::Kind::Root;
+        else if(p.assemblyJointType=="Rigid")n.kind=motion76::Kind::Fixed;
+        else if(p.assemblyJointType=="Prismatic"){n.kind=motion76::Kind::Prismatic;n.current=p.jointTranslationMm;}
+        else if(p.assemblyJointType=="Revolute"){n.kind=motion76::Kind::Revolute;n.current=p.jointAngleDegrees;}
+        else{supported=false;break;}
+        for(const auto& key:p.jointMotionKeyframes)n.keys.push_back({key.timeSeconds,key.value});nodes.push_back(std::move(n));
+    }}catch(const Standard_Failure&){supported=false;}catch(const std::exception&){supported=false;}
+    motion76::TreeBound treeBound;const bool bounded=supported&&motion76::rigidTreeSpeed(nodes,&treeBound);const double speed=treeBound.relativeSpeed;
+    if(bounded)settings.provenRelativeSpeedBoundMmPerSecond=speed;
+    QStringList evidence;int violations=0;double minimum=std::numeric_limits<double>::infinity();
+    const auto evaluate=[&](double t,motion::Observation* observation,std::string* why){
+        SceneDocument frame;frame.parts_=parts_;QString issue;
+        if(!frame.evaluateAssemblyMotionStudy(t,&issue)){if(why)*why=issue.toStdString();return false;}
+        // The compiled piecewise-linear schedule must agree with the saved
+        // absolute relationship at ALL mandatory knots and refined samples.
+        // Recheck nominal geometry on the staged pose, without changing tracks.
+        if(!linked.isEmpty()){
+            frame.motionLinks64_=motionLinks64_;QVector<TrackRatio47> current;
+            if(!frame.readMotionLinks64(&current,&issue)){if(why)*why=issue.toStdString();return false;}
+            for(const auto& link:current){const auto* a=frame.find(link.leader);const auto* b=frame.find(link.follower);
+                if(!a||!b||!linked77::follows(a->assemblyJointType=="Revolute"?a->jointAngleDegrees:a->jointTranslationMm,b->assemblyJointType=="Revolute"?b->jointAngleDegrees:b->jointTranslationMm,link.leaderAnchor,link.followerAnchor,link.ratio)){
+                    if(why)*why=QString("Saved tracks violate the absolute transmission relationship at %1 s; compile a consistent schedule before review.").arg(t,0,'g',12).toStdString();return false;}
+            }
+        }
+        QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(frame,ids,clearance,&pairs,&issue)){if(why)*why=issue.toStdString();return false;}
+        double gap=std::numeric_limits<double>::infinity(),overlap=0;
+        for(const auto& pair:pairs){gap=std::min(gap,pair.distanceMm);overlap=std::max(overlap,pair.overlapVolumeMm3);
+            if(pair.status==fit::Status::Interference||(clearance>0&&pair.distanceMm+1e-8<clearance)){++violations;if(evidence.size()<100)evidence<<QString("%1 s | %2 / %3 | %4 mm | overlap %5 mm³").arg(t,0,'g',9).arg(pair.firstName,pair.secondName).arg(pair.distanceMm,0,'g',9).arg(pair.overlapVolumeMm3,0,'g',9);}}
+        minimum=std::min(minimum,gap);*observation={t,std::max(0.,gap),std::max(0.,overlap)};return true;
+    };
+    motion::Result result;std::string reason;const std::vector<double> initial(times.cbegin(),times.cend());
+    if(!motion::scanAdaptive(initial,settings,evaluate,&result,&reason))return fail(QString::fromStdString(reason));
+    *report=QString("Adaptive all-solid review: %1 poses (%2 mandatory), %3 exact pair evaluations, minimum sampled gap %4 mm, %5 violating pair-samples.\n%6 intervals still need refinement; %7 intervals have no continuous clearance proof. %8\nNo continuous collision-free guarantee.\n").arg(result.observations.size()).arg(times.size()).arg(result.observations.size()*pairCount).arg(minimum,0,'g',9).arg(violations).arg(result.intervalsNeedingRefinement).arg(result.intervalsWithoutClearanceProof).arg(result.budgetExhausted?QStringLiteral("Sampling budget exhausted."):QStringLiteral("Requested refinement resolution reached."))+evidence.join('\n');
+    if(bounded)*report+=QString("\nRigid-tree analytical relative speed bound: %1 mm/s. Conditional nominal interval lower bound: %2 mm. All intervals above refinement margin: %3. This depends on valid piecewise-linear rigid-tree tracks and numerical kernel distances; not safety certification.").arg(speed,0,'g',12).arg(result.conservativeClearanceLowerBoundMm,0,'g',12).arg(result.clearanceBoundSatisfied?QStringLiteral("YES"):QStringLiteral("NO"));
+    else *report+=QStringLiteral("\nAnalytical bound unavailable for this track inventory; sampled results only.");
+    if(!linked.isEmpty())*report+=QString("\n%1 saved absolute transmission links verified at every mandatory knot and sampled pose. Nominal geometry checked at samples; no physical tooth-contact guarantee.").arg(linked.size());
+    if(error)error->clear();return true;
+}
+
+// Live network path uses the same graph solver at every fractional target,
+// then reviews all solid bodies (including non-network fixtures). Read only.
+bool SceneDocument::reviewAdaptiveLiveClearance75(const QMap<int,double>& targets,int seeds,int budget,double clearance,double margin,bool smooth,QString* report,QString* error) const{
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!report||!hasLiveArticulatedNetwork()||targets.isEmpty()||!fit::validThreshold(clearance)||!fit::validThreshold(margin)||margin<clearance||seeds<2||seeds>51||budget<seeds||budget>256)return fail("Invalid live adaptive review settings.");
+    QVector<ArticulatedNetworkJoint> finalJoints;bool changed=false;
+    if(!applyArticulatedTargets(liveArticulatedJoints_,targets,&finalJoints,&changed,error))return false;
+    if(!changed)return fail("At least one driven coordinate must change.");
+    QStringList ids;for(const auto& p:parts_)if(!p.isSurfaceBody){if(p.shape.IsNull())return fail("Missing solid geometry.");ids<<p.id;}
+    if(ids.size()<2||ids.size()>32)return fail("Use 2–32 solid occurrences, including hidden fixtures.");
+    const int pairsPerPose=int(ids.size()*(ids.size()-1)/2),cap=std::min(budget,26000/pairsPerPose);
+    if(seeds>cap)return fail("Initial poses exceed the whole-scene pair budget.");
+    std::vector<double> initial;for(int i=0;i<seeds;++i)initial.push_back(double(i)/(seeds-1));
+    std::vector<joint_motion::Drive> drives;
+    for(auto it=targets.cbegin();it!=targets.cend();++it){const auto& j=liveArticulatedJoints_.at(it.key());const bool hasTravel=j.maximum-j.minimum>1e-10;drives.push_back({it.key(),j.initial,it.value(),hasTravel?j.minimum:std::min(j.initial,it.value()),hasTravel?j.maximum:std::max(j.initial,it.value())});}
+    motion::Settings settings;settings.maximumSamples=cap;settings.safetyClearanceMm=margin;settings.coarseStepSeconds=1./std::max(2,seeds-1)/2.;settings.fineStepSeconds=settings.coarseStepSeconds/8.;
+    QStringList evidence;int violations=0;double minimum=std::numeric_limits<double>::infinity();
+    auto evaluate=[&](double fraction,motion::Observation* obs,std::string* reason){
+        std::vector<std::pair<int,double>> coordinates;
+        if(!joint_motion::interpolate(drives,fraction,smooth?joint_motion::Progression::Smoothstep:joint_motion::Progression::Linear,&coordinates,reason))return false;
+        QMap<int,double> values;for(const auto& coordinate:coordinates)values.insert(coordinate.first,coordinate.second);
+        QVector<ArticulatedNetworkJoint> frameJoints;bool frameChanged=false;QString issue;
+        if(!applyArticulatedTargets(liveArticulatedJoints_,values,&frameJoints,&frameChanged,&issue)){if(reason)*reason=issue.toStdString();return false;}
+        SceneDocument frame;bool moved=false;if(!stageLiveArticulatedRegeneration(frameJoints,&frame.parts_,&moved,&issue)){if(reason)*reason=issue.toStdString();return false;}
+        QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(frame,ids,clearance,&pairs,&issue)){if(reason)*reason=issue.toStdString();return false;}
+        double gap=std::numeric_limits<double>::infinity(),overlap=0;
+        for(const auto& pair:pairs){gap=std::min(gap,pair.distanceMm);overlap=std::max(overlap,pair.overlapVolumeMm3);
+            if(pair.status==fit::Status::Interference||(clearance>0&&pair.distanceMm+1e-8<clearance)){++violations;if(evidence.size()<100)evidence<<QString("fraction %1 | %2 / %3 | %4 mm | overlap %5 mm³").arg(fraction,0,'g',9).arg(pair.firstName,pair.secondName).arg(pair.distanceMm,0,'g',9).arg(pair.overlapVolumeMm3,0,'g',9);}}
+        minimum=std::min(minimum,gap);*obs={fraction,std::max(0.,gap),std::max(0.,overlap)};return true;
+    };
+    motion::Result result;std::string why;if(!motion::scanAdaptive(initial,settings,evaluate,&result,&why))return fail(QString::fromStdString(why));
+    *report=QString("Adaptive live network path (%1): %2 poses, %3 whole-scene pair evaluations, minimum sampled gap %4 mm, %5 violating pair-samples.\n%6 intervals need refinement; %7 have no continuous proof. %8\nPath fraction is dimensionless, not elapsed time. Read-only review; no continuous collision-free guarantee.\n").arg(smooth?QStringLiteral("smoothstep"):QStringLiteral("linear")).arg(result.observations.size()).arg(result.observations.size()*pairsPerPose).arg(minimum,0,'g',9).arg(violations).arg(result.intervalsNeedingRefinement).arg(result.intervalsWithoutClearanceProof).arg(result.budgetExhausted?QStringLiteral("Sampling budget exhausted."):QStringLiteral("Requested refinement resolution reached."))+evidence.join('\n');
+    if(error)error->clear();return true;
 }
 
 bool SceneDocument::setDrawingSheetSettings(const QString& partId,const DrawingSheetSettings& settings,QString* error) {
@@ -6647,6 +7074,12 @@ bool rebuildLinkedSketchSolid(const Part& source,double depth,double offset,
     plane.originY+=(plane.normalY/normalLength)*offset;
     plane.originZ+=(plane.normalZ/normalLength)*offset;
     if(!validSketchPlane(plane,error))return false;
+    if(!source.constrainedInnerLoops70.isEmpty()){
+        QVector<SketchModel> loops{source.constrainedPolygonSketch};loops+=source.constrainedInnerLoops70;
+        QVector<QStringList> boundaries{source.constrainedPolygonBoundary};boundaries+=source.constrainedInnerBoundaries70;
+        SceneDocument builder;
+        return builder.buildMultiLoopSketch60(loops,boundaries,depth,plane,output,error);
+    }
     return buildSketchExtrusion(source.constrainedPolygonSketch,
                                 source.constrainedPolygonBoundary,depth,plane,output,error);
 }
@@ -7454,7 +7887,7 @@ bool SceneDocument::linkedSketchExtrusionCurrent(const QString& id) const{
            source->geometryToken==part->linkedSketchSourceToken;
 }
 
-bool SceneDocument::propagateLinkedBodies(QVector<Part>* staged,QString* error) const {
+bool SceneDocument::propagateLinkedBodies(QVector<Part>* staged,QString* error,const StagedTopologySelector71& selector) const {
     if(!staged){setError(error,"Missing staged linked scene.");return false;}
     QVector<int> order;
     if(!planLinkedBodyOrder(*staged,&order,error))return false;
@@ -7470,7 +7903,7 @@ bool SceneDocument::propagateLinkedBodies(QVector<Part>* staged,QString* error) 
             ProfileSolidRequest54 request;QString token;
             if(!profile61::decode(linked.profileFeature61,linked.id,&token,&request,error))return false;
             if(!profile61::eligible(linked)||token!=linked.geometryToken){setError(error,"Tracked profile was directly modified; restore or detach it first.");return false;}
-            if(!rebindProfileInputs61(parts_,*staged,&request,error))return false;
+            if(!rebindProfileInputs61(parts_,*staged,&request,error,linked.id,selector))return false;
             SceneDocument review;review.parts_=*staged;TopoDS_Shape rebuilt;
             if(!review.buildProfileSolid54(request,&rebuilt,error))return false;
             linked.shape=rebuilt;linked.geometryToken=generatedId();linked.profileFeature61=profile61::encode(linked.id,linked.geometryToken,request);
@@ -7820,6 +8253,7 @@ bool SceneDocument::updateLinkedBooleanBody(const QString& resultId,BooleanOp op
 bool SceneDocument::rebaseShapeFeatureTree(const QString& partId,QString* error){
     Part* target=nullptr;for(Part& part:parts_)if(part.id==partId){target=&part;break;}
     if(!target||!target->hasShapeFeatureTree){setError(error,"Select a body with an existing feature stack.");return false;}
+    if(!target->constrainedInnerLoops70.isEmpty()){setError(error,"Rebase would discard the multi-loop source relationship; edit its saved sketch instead.");return false;}
     // Explicitly freeze the current direct-modelled result, dropping the old
     // modifier sequence instead of attempting to infer an unsupported operation.
     if(target->shapeFeatureNodes.isEmpty()&&shapeFeatureTreeCurrent(partId))return true;
@@ -7854,7 +8288,7 @@ bool SceneDocument::addParametricRectangularExtrusion(double width,double height
 
 // Each independently constrained loop may contain line/arc/Bezier edges. Use
 // existing exact sketch builders, then subtract complete contained cutouts.
-// The result is a detached solid; no new editable scene schema in this pass.
+// Shared builder for detached solids and persisted multi-loop recipes.
 bool SceneDocument::buildMultiLoopSketch60(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
         double depth,const SketchPlane& plane,TopoDS_Shape* output,QString* error) const{
     auto fail=[&](const QString& why){setError(error,why);return false;};
@@ -7863,10 +8297,22 @@ bool SceneDocument::buildMultiLoopSketch60(const QVector<SketchModel>& loops,con
         TopoDS_Shape working;if(!buildSketchExtrusion(loops[0],boundaries[0],depth,plane,&working,error))return false;
         for(int i=1;i<loops.size();++i){TopoDS_Shape bore,result;if(!buildSketchExtrusion(loops[i],boundaries[i],depth,plane,&bore,error))return false;
             GProp_GProps before,cut,after;BRepGProp::VolumeProperties(working,before);BRepGProp::VolumeProperties(bore,cut);
+            // Reject touching boundaries (including tangent holes) before subtraction.
+            // Volume alone accepts a notch at the outside edge. Compare only
+            // edge compounds: the coincident cap interiors are intentional.
+            BRep_Builder builder;TopoDS_Compound outerEdges,innerEdges;
+            builder.MakeCompound(outerEdges);builder.MakeCompound(innerEdges);
+            TopTools_IndexedMapOfShape outerMap,innerMap;
+            TopExp::MapShapes(working,TopAbs_EDGE,outerMap);TopExp::MapShapes(bore,TopAbs_EDGE,innerMap);
+            if(outerMap.Extent()<1||innerMap.Extent()<1||outerMap.Extent()>1024||innerMap.Extent()>256)return fail("Multi-loop boundary inventory exceeds review limits.");
+            for(int j=1;j<=outerMap.Extent();++j)builder.Add(outerEdges,outerMap(j));
+            for(int j=1;j<=innerMap.Extent();++j)builder.Add(innerEdges,innerMap(j));
+            BRepExtrema_DistShapeShape clearance(outerEdges,innerEdges);
+            if(!clearance.IsDone()||clearance.NbSolution()<1||!multiloop69::positiveWeb(clearance.Value()))return fail("Inner loop touches the outer boundary or a previous cutout; maintain positive clearance.");
             if(!linkedBooleanResult(working,bore,"Cut",&result,error))return false;
             while(!result.IsNull()&&result.ShapeType()==TopAbs_COMPOUND){TopoDS_Iterator it(result);if(!it.More())return fail("Empty multi-loop result.");const auto child=it.Value();it.Next();if(it.More())return fail("Disconnected multi-loop result.");result=child;}
             if(result.IsNull()||result.ShapeType()!=TopAbs_SOLID||!validShape(result,error))return fail("Multi-loop result is not a valid single solid.");
-            BRepGProp::VolumeProperties(result,after);const double expected=before.Mass()-cut.Mass();if(expected<=1e-9||!std::isfinite(expected)||std::abs(after.Mass()-expected)>std::max(1e-7,cut.Mass()*1e-7))return fail("Inner loop overlaps a prior cutout or lies outside the outer loop.");working=result;
+            BRepGProp::VolumeProperties(result,after);if(!multiloop69::fullCut(before.Mass(),cut.Mass(),after.Mass()))return fail("Inner loop overlaps a prior cutout or lies outside the outer loop.");working=result;
         }
         if(!validShape(working,error))return false;*output=working;if(error)error->clear();return true;
     }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
@@ -7875,6 +8321,230 @@ bool SceneDocument::commitMultiLoopSketch60(const QVector<SketchModel>& loops,co
     if(revision!=documentRevisionSerial()||parts_.size()>=kMaxObjects){setError(error,"Scene changed or object limit reached.");return false;}
     TopoDS_Shape shape;if(!buildMultiLoopSketch60(loops,boundaries,depth,plane,&shape,error))return false;
     Part part{generatedId(),uniqueName("Multi-loop Sketch Solid"),shape};checkpoint();parts_.append(std::move(part));return true;
+}
+
+namespace {
+QJsonArray encodeMultiLoops70(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries){
+    QJsonArray records;
+    for(int i=0;i<loops.size();++i){
+        QJsonArray ids;for(const auto& id:boundaries[i])ids.append(id);
+        records.append(QJsonObject{{"sketch",sketchModelToJson(loops[i])},{"boundary",ids}});
+    }
+    return records;
+}
+bool decodeMultiLoops70(const QJsonArray& records,QVector<SketchModel>* loops,QVector<QStringList>* boundaries,QString* error){
+    auto fail=[&](const QString& why){if(error)*error=why;return false;};
+    if(!loops||!boundaries||records.isEmpty()||records.size()>9)return fail("Editable profile history needs 0–8 inner outlines.");
+    QVector<SketchModel> models;QVector<QStringList> ids;
+    for(const auto& entry:records){
+        const auto record=entry.toObject();
+        if(!entry.isObject()||record.size()!=2||!record.value("sketch").isObject()||!record.value("boundary").isArray())return fail("Invalid multi-loop sketch record.");
+        SketchModel sketch;if(!sketchModelFromJson(record.value("sketch").toObject(),&sketch,error))return false;
+        const auto boundary=record.value("boundary").toArray();if(boundary.size()<3||boundary.size()>64)return fail("Invalid multi-loop boundary size.");
+        QStringList order;for(const auto& value:boundary){if(!value.isString()||value.toString().isEmpty()||value.toString().size()>64)return fail("Invalid multi-loop boundary ID.");order.append(value.toString());}
+        models.append(std::move(sketch));ids.append(std::move(order));
+    }
+    *loops=std::move(models);*boundaries=std::move(ids);return true;
+}
+void assignMultiLoops70(Part& part,const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,double depth,const SketchPlane& plane,const QString& token){
+    part.hasConstrainedPolygonDefinition=true;part.constrainedPolygonSketch=loops.first();part.constrainedPolygonBoundary=boundaries.first();
+    part.constrainedInnerLoops70=loops.mid(1);part.constrainedInnerBoundaries70=boundaries.mid(1);
+    part.constrainedPolygonDepthMm=depth;part.constrainedPolygonPlane=plane;part.constrainedPolygonGeometryToken=token;
+}
+QJsonArray savedMultiLoops70(const Part& part){
+    QVector<SketchModel> loops{part.constrainedPolygonSketch};loops+=part.constrainedInnerLoops70;
+    QVector<QStringList> boundaries{part.constrainedPolygonBoundary};boundaries+=part.constrainedInnerBoundaries70;
+    return encodeMultiLoops70(loops,boundaries);
+}
+}
+bool SceneDocument::commitEditableMultiLoop70(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,double depth,const SketchPlane& plane,quint64 revision,QString* error){
+    if(revision!=documentRevisionSerial()||parts_.size()>=kMaxObjects){setError(error,"Scene changed or object limit reached.");return false;}
+    if(loops.size()<2||loops.size()>9||loops.size()!=boundaries.size()){setError(error,"Provide an outer and 1–8 inner sketches.");return false;}
+    QVector<SketchModel> parsed;QVector<QStringList> ids;
+    if(!decodeMultiLoops70(encodeMultiLoops70(loops,boundaries),&parsed,&ids,error))return false;
+    TopoDS_Shape shape;if(!buildMultiLoopSketch60(parsed,ids,depth,plane,&shape,error))return false;
+    Part part{generatedId(),uniqueName("Editable Multi-loop Sketch"),shape};
+    assignMultiLoops70(part,parsed,ids,depth,plane,part.geometryToken);
+    checkpoint();parts_.append(std::move(part));if(error)error->clear();return true;
+}
+bool SceneDocument::reviewEditableMultiLoop70(const QString& id,const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,double depth,const SketchPlane& plane,quint64 revision,bool commit,TopoDS_Shape* preview,QStringList* affected,QString* error,const QStringList& repairOwners,QStringList* impactedSheets,QString* drawingReport,
+        const StagedTopologySelector71& selector,const StagedMultiLoopApproval71& approval,
+        bool repairAllAffected,const QStringList& fitBodies,double requiredClearance,bool strictFit,bool synchronizeFamily){
+    if(revision!=documentRevisionSerial()||!preview||!affected||loops.isEmpty()||loops.size()>9||loops.size()!=boundaries.size()){setError(error,"Invalid or stale multi-loop review.");return false;}
+    int index=-1;for(int i=0;i<parts_.size();++i)if(parts_[i].id==id){index=i;break;}
+    if(index<0){setError(error,"Editable multi-loop body no longer exists.");return false;}
+    const auto& old=parts_[index];
+    if(!old.hasConstrainedPolygonDefinition||old.geometryToken!=old.constrainedPolygonGeometryToken||old.hasInterleavedHistory||old.hasInPlaceSketchFeature||old.hasLinkedBoolean||old.hasLinkedSketchExtrusion||!old.profileFeature61.isEmpty()||(!old.componentDefinitionId.isEmpty()&&!synchronizeFamily)||(old.hasShapeFeatureTree&&!shapeFeatureTreeCurrent(id))){setError(error,"Multi-loop history is stale or has incompatible layered/occurrence history.");return false;}
+    if(synchronizeFamily){
+        if(old.componentDefinitionId.isEmpty()||!old.externalComponent62.isEmpty()||!old.componentPattern71.isEmpty()||old.placementX!=0||old.placementY!=0||old.placementZ!=0||old.placementRollDegrees!=0||old.placementPitchDegrees!=0||old.placementYawDegrees!=0||hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork()){
+            setError(error,"In-context editing requires a local definition source at its untransformed datum, outside live networks or pattern copies.");return false;
+        }
+        for(const auto& p:parts_)if(p.componentDefinitionId==old.componentDefinitionId){
+            for(const auto& child:parts_)if(child.id==p.id||child.assemblyJointParentBodyId==p.id){
+                if(child.assemblyJointType.isEmpty())continue;
+                if(!strictFit||!fitBodies.contains(p.id)||!fitBodies.contains(child.id)||!fitBodies.contains(child.assemblyJointParentBodyId)){setError(error,"Jointed family edits require strict static fit review including the affected joint parent and child.");return false;}
+                if(hasMotionLinks64()||!child.jointMotionKeyframes.isEmpty()||(!(child.assemblyJointType=="Rigid"&&child.jointPlaneAnchor74)&&((child.assemblyJointType!="Revolute"&&child.assemblyJointType!="Prismatic")||child.jointParentCylinderRadius71<=0||child.jointChildCylinderRadius71<=0))||((std::abs(child.jointAngleDegrees)>1e-9||std::abs(child.jointTranslationMm)>1e-9)&&(!selector||!commit||!approval))){setError(error,"In-context jointed edits at a nonzero coordinate require explicit review, same-axis witnesses and no saved motion links.");return false;}
+            }
+            for(const auto& receipt:parts_)if((p.id==receipt.id||(!p.assemblyPath.isEmpty()&&p.assemblyPath==receipt.assemblyPath))&&(!receipt.industrialStageRecipe36.isEmpty()||!receipt.cartesianMachineRecipe37.isEmpty()||!receipt.industrialRobotRecipe38.isEmpty()||!receipt.bridgeGantryRecipe40.isEmpty()||!receipt.frameMemberRecipe41.isEmpty())){setError(error,"Use the generated machine revision workflow.");return false;}
+        }
+    }
+    QVector<SketchModel> parsed;QVector<QStringList> ids;const auto records=encodeMultiLoops70(loops,boundaries);
+    if(!decodeMultiLoops70(records,&parsed,&ids,error))return false;
+    if(records==savedMultiLoops70(old)&&depth==old.constrainedPolygonDepthMm&&sketchPlaneToJson(plane)==sketchPlaneToJson(old.constrainedPolygonPlane)){
+        if(!repairOwners.isEmpty()){setError(error,"No geometry change to review; use drawing repair separately.");return false;}
+        *preview=old.shape;affected->clear();if(impactedSheets)impactedSheets->clear();if(drawingReport)drawingReport->clear();if(error)error->clear();return true;
+    }
+    TopoDS_Shape base,finished;QVector<TopoDS_Shape> intermediate;
+    if(!buildMultiLoopSketch60(parsed,ids,depth,plane,&base,error))return false;
+    if(old.hasShapeFeatureTree){
+        for(const auto& node:old.shapeFeatureNodes){
+            // Never replay legacy traversal-only selectors on a revised root.
+            // Suppressed nodes stay suppressed and are not evaluated here.
+            if(node.suppressed)continue;
+            const auto& p=node.parameters;
+            if((p.contains("face_index")&&!p.contains("face_anchor_witness_x")&&!p.contains("curved_witness_x"))||
+               (p.contains("edge_index")&&!p.contains("edge_witness_x"))){setError(error,"Downstream feature requires a current witnessed topology anchor: "+node.id);return false;}
+        }
+        if(!rebuildShapeFeatureTree(base,old.isSurfaceBody,old.shapeFeatureNodes,&finished,error,nullptr,&intermediate))return false;
+    }else finished=base;
+    QVector<Part> candidate=parts_;auto& part=candidate[index];
+    part.shape=finished;part.geometryToken=generatedId();
+    assignMultiLoops70(part,parsed,ids,depth,plane,part.geometryToken);
+    if(part.hasShapeFeatureTree){part.shapeFeatureBase=base;part.shapeFeatureCachedOutputs=std::move(intermediate);part.shapeFeatureGeometryToken=part.geometryToken;}
+    QString familyReport;
+    if(synchronizeFamily){
+        int ordinary=0,patterned=0;pattern71::Receipt receipt;
+        for(const auto& member:candidate)if(member.id!=id&&member.componentDefinitionId==old.componentDefinitionId){
+            if(member.componentPattern71.isEmpty())++ordinary;
+            else{pattern71::Receipt parsedReceipt;if(!pattern71::decode(member.componentPattern71,member.id,&parsedReceipt)||parsedReceipt.source!=id){setError(error,"Family includes another reviewed pattern source; refresh it separately.");return false;}receipt=parsedReceipt;++patterned;}
+        }
+        if(ordinary&&patterned){setError(error,"Mixed ordinary and reviewed pattern families require separate update workflows.");return false;}
+        if(ordinary||patterned){SceneDocument staged;staged.parts_=candidate;
+            if(ordinary){if(!staged.reviewComponentSynchronizationImpl74(id,true,&familyReport,error,static_cast<bool>(selector)&&strictFit&&commit&&static_cast<bool>(approval)))return false;}
+            else if(!staged.reviewLinearComponentPattern71(id,receipt.count,receipt.spacing,staged.documentRevisionSerial(),true,&familyReport,error))return false;
+            candidate=std::move(staged.parts_);
+        }
+    }
+    if(selector&&(!commit||!approval)){setError(error,"Manual staged reference selection requires a commit approval callback.");return false;}
+    StagedTopologySelector71 guardedSelector;if(selector)guardedSelector=[&](const QString& owner,const Part& source,bool face,int oldIndex){if(revision!=documentRevisionSerial())return 0;const int selected=selector(owner,source,face,oldIndex);return revision==documentRevisionSerial()?selected:0;};
+    if(!propagateLinkedBodies(&candidate,error,guardedSelector))return false;
+    if(revision!=documentRevisionSerial()){setError(error,"Document changed during reference selection.");return false;}
+    QStringList changes;for(int i=0;i<candidate.size();++i)if(candidate[i].geometryToken!=parts_[i].geometryToken)changes.append(candidate[i].id);
+    // Refuse a staged upstream edit that invalidates an affected persistent
+    // cylinder anchor. Unrelated pre-existing stale anchors do not block it.
+    QStringList jointRepairs,jointChangedIds;
+    try{for(auto& child:candidate)if((child.jointPlaneAnchor74||child.jointParentCylinderRadius71!=0||child.jointChildCylinderRadius71!=0)&&(changes.contains(child.id)||changes.contains(child.assemblyJointParentBodyId))){
+        const auto parent=std::find_if(candidate.cbegin(),candidate.cend(),[&](const Part& p){return p.id==child.assemblyJointParentBodyId;});
+        if(parent==candidate.cend()){setError(error,"Staged joint parent missing.");return false;}
+        if(child.jointPlaneAnchor74){
+            if(rigidAnchorValid74(child,&*parent))continue;
+            if(!guardedSelector||!strictFit||!fitBodies.contains(child.id)||!fitBodies.contains(parent->id)||hasMotionLinks64()){setError(error,"Staged edit invalidates a rigid plane witness; strict reviewed paired face replacement required: "+child.name);return false;}
+            const int parentFace=guardedSelector(child.id,*parent,true,-1);
+            if(parentFace<=0){setError(error,"Rigid parent face replacement cancelled.");return false;}
+            const int childFace=guardedSelector(child.id,child,true,-1);
+            witness74::Plane a,b;
+            if(!planeFace74(parent->shape,parentFace,&a)||!planeFace74(child.shape,childFace,&b)||!witness74::coplanar(a,b)||!finiteOffset(a.point[0])||!finiteOffset(a.point[1])||!finiteOffset(a.point[2])){setError(error,"Replacement rigid faces must share an analytic plane: "+child.name);return false;}
+            child.jointOriginX=a.point[0];child.jointOriginY=a.point[1];child.jointOriginZ=a.point[2];child.jointAxisX=a.normal[0];child.jointAxisY=a.normal[1];child.jointAxisZ=a.normal[2];
+            if(!rigidAnchorValid74(child,&*parent)){setError(error,"Repaired plane witness failed final validation.");return false;}
+            jointChangedIds<<child.id;
+            jointRepairs<<QString("%1: reviewed replacement rigid plane (parent face %2 / child face %3)").arg(child.name).arg(parentFace).arg(childFace);continue;
+        }
+        const joint71::Vec point{child.jointOriginX,child.jointOriginY,child.jointOriginZ},axis{child.jointAxisX,child.jointAxisY,child.jointAxisZ};
+        if(child.assemblyJointType!="Revolute"&&child.assemblyJointType!="Prismatic"){setError(error,"Unsupported staged cylindrical joint type.");return false;}
+        const bool priorParent=shapeHasCylinder71(parent->shape,{point,axis,child.jointParentCylinderRadius71});
+        const bool priorChild=shapeHasCylinder71(child.shape,{point,axis,child.jointChildCylinderRadius71});
+        if(priorParent&&priorChild)continue;
+        if(!guardedSelector||!strictFit||!fitBodies.contains(child.id)||!fitBodies.contains(parent->id)||hasMotionLinks64()||!child.jointMotionKeyframes.isEmpty()){setError(error,"Joint reassociation requires explicit reviewed selection, strict pair fit and no saved motion dependencies: "+child.name);return false;}
+        const bool zeroPose=std::abs(child.jointAngleDegrees)<=1e-9&&std::abs(child.jointTranslationMm)<=1e-9;
+        auto replacement=[&](const Part& source,double radius,bool retained,joint71::Cylinder* out){
+            if(retained){*out={point,axis,radius};return true;}
+            // A unique same-axis radius is proposed automatically, never an
+            // arbitrary nearby axis. Final explicit transaction approval is mandatory.
+            std::vector<joint71::Cylinder> candidates;int count=0;
+            for(TopExp_Explorer it(source.shape,TopAbs_FACE);it.More();it.Next()){
+                if(++count>4096)return false;BRepAdaptor_Surface surface(TopoDS::Face(it.Current()),true);
+                if(surface.GetType()!=GeomAbs_Cylinder)continue;const auto c=surface.Cylinder();const auto p=c.Location();const auto a=c.Axis().Direction();
+                candidates.push_back({{p.X(),p.Y(),p.Z()},{a.X(),a.Y(),a.Z()},c.Radius()});
+            }
+            if(anchor75::uniqueSameAxis({point,axis,radius},candidates,out))return true;
+            const int selected=guardedSelector(child.id,source,true,0);if(selected<=0)return false;
+            SceneDocument staged;staged.parts_=candidate;CylindricalFaceMeasurement m;
+            if(!staged.measureCylindricalFace({source.id,source.geometryToken,selected},&m,error))return false;
+            *out=cylinderWitness71(m);return true;
+        };
+        joint71::Cylinder a,b;
+        if(!replacement(*parent,child.jointParentCylinderRadius71,priorParent,&a)||!replacement(child,child.jointChildCylinderRadius71,priorChild,&b)){setError(error,"Could not resolve staged cylinder witnesses: "+child.name);return false;}
+        // If one or both original faces still exist, retain them unless both
+        // sides are explicitly selected for a changed-axis zero-pose repair.
+        if(!joint71::coaxial(a,b)&&zeroPose){
+            auto manual=[&](const Part& source,joint71::Cylinder* out){const int selected=guardedSelector(child.id,source,true,0);if(selected<=0)return false;SceneDocument staged;staged.parts_=candidate;CylindricalFaceMeasurement m;if(!staged.measureCylindricalFace({source.id,source.geometryToken,selected},&m,error))return false;*out=cylinderWitness71(m);return true;};
+            if(!manual(*parent,&a)||!manual(child,&b)){setError(error,"Paired changed-axis selection cancelled.");return false;}
+        }
+        anchor75::Frame repaired;
+        if(!anchor75::rebind({point,axis,child.jointParentCylinderRadius71},a,b,zeroPose,&repaired)||!finiteOffset(repaired.origin[0])||!finiteOffset(repaired.origin[1])||!finiteOffset(repaired.origin[2])){setError(error,"Replacement cylinders must be coaxial; a changed axis requires zero pose: "+child.name);return false;}
+        jointChangedIds<<child.id;
+        jointRepairs<<QString("%1: radii %2 / %3 -> %4 / %5 mm; %6").arg(child.name).arg(child.jointParentCylinderRadius71).arg(child.jointChildCylinderRadius71).arg(a.radius).arg(b.radius).arg(repaired.axisChanged?QStringLiteral("changed axis, zero pose"):QStringLiteral("same axis, coordinate retained"));
+        jointRepairs<<QString("  axis origin (%1, %2, %3), direction (%4, %5, %6)").arg(repaired.origin[0],0,'g',12).arg(repaired.origin[1],0,'g',12).arg(repaired.origin[2],0,'g',12).arg(repaired.direction[0],0,'g',12).arg(repaired.direction[1],0,'g',12).arg(repaired.direction[2],0,'g',12);
+        child.jointOriginX=repaired.origin[0];child.jointOriginY=repaired.origin[1];child.jointOriginZ=repaired.origin[2];child.jointAxisX=repaired.direction[0];child.jointAxisY=repaired.direction[1];child.jointAxisZ=repaired.direction[2];child.jointParentCylinderRadius71=a.radius;child.jointChildCylinderRadius71=b.radius;
+        if(!shapeHasCylinder71(parent->shape,{repaired.origin,repaired.direction,a.radius})||!shapeHasCylinder71(child.shape,{repaired.origin,repaired.direction,b.radius})){setError(error,"Repaired frame failed final geometry validation.");return false;}
+
+    }}catch(const Standard_Failure& e){setError(error,QString::fromUtf8(e.what()));return false;}catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));return false;}
+    // For explicitly coordinated in-context edits, refresh affected fixed
+    // subassembly copies in the SAME candidate, before drawings and fit review.
+    // No independent history, topology, occurrence count or external links change.
+    if(synchronizeFamily&&strictFit&&guardedSelector&&approval){
+        QMap<QString,subpattern74::Receipt> refresh;
+        for(const auto& body:candidate)if(!body.subassemblyPattern74.isEmpty()){
+            subpattern74::Receipt receipt;if(!subpattern74::decode(body.subassemblyPattern74,body.id,&receipt)){setError(error,"Invalid subassembly pattern receipt.");return false;}
+            if(changes.contains(receipt.member)||jointChangedIds.contains(receipt.member))refresh.insert(receipt.root,receipt);
+        }
+        if(!refresh.isEmpty()){
+            SceneDocument staged;staged.parts_=candidate;
+            for(auto it=refresh.cbegin();it!=refresh.cend();++it){
+                QString root;QStringList members;if(!staged.assemblyPlacementScope36(it.key(),&root,&members,error))return false;
+                for(const auto& member:members)if(!fitBodies.contains(member)){setError(error,"Strict coordinated subassembly refresh requires every source member in the fit scope.");return false;}
+                for(const auto& copy:staged.parts_)if(copy.subassemblyPattern74.value("root").toString()==root&&!fitBodies.contains(copy.id)){setError(error,"Strict coordinated subassembly refresh requires every generated member in the fit scope.");return false;}
+                QString summary;if(!staged.reviewRigidSubassemblyPattern74(root,it.value().count,it.value().step,staged.documentRevisionSerial(),true,&summary,error))return false;
+                familyReport+=QStringLiteral("\nCoordinated fixed subassembly refresh: ")+summary;
+            }
+            if(staged.parts_.size()!=parts_.size()){setError(error,"Unexpected occurrence inventory change during fixed subassembly refresh.");return false;}
+            for(int i=0;i<staged.parts_.size();++i){if(staged.parts_[i].id!=parts_[i].id){setError(error,"Unexpected occurrence identity change during fixed subassembly refresh.");return false;}if(staged.parts_[i].geometryToken!=parts_[i].geometryToken&&!changes.contains(staged.parts_[i].id))changes<<staged.parts_[i].id;}
+            candidate=std::move(staged.parts_);
+        }
+    }
+    // Drawing repair is opt-in, limited to affected owners, and evaluated
+    // on the same candidate scene. A blocked witness or stale GD&T aborts
+    // the complete geometry + drawing transaction, never a partial repair.
+    QStringList sheets;QString repairReport;
+    for(const auto& body:candidate){if(!body.hasDrawingSettings)continue;
+        const auto& settings=body.drawingSettings;
+        auto touches=[&](const QString& source){return changes.contains(source);};
+        bool impacted=settings.sourceBodyIds.isEmpty()?touches(body.id):std::any_of(settings.sourceBodyIds.cbegin(),settings.sourceBodyIds.cend(),touches);
+        for(const auto& annotation:settings.edgeDimensionAnnotations)impacted=impacted||touches(annotation.sourceBodyId);
+        for(const auto& annotation:settings.gdtFrames)impacted=impacted||touches(annotation.sourceBodyId);
+        for(const auto& annotation:settings.balloonAnnotations)impacted=impacted||touches(annotation.sourceBodyId);
+        if(impacted)sheets.append(body.id);
+    }
+    const QStringList requestedRepair=repairAllAffected?sheets:repairOwners;
+    if(!requestedRepair.isEmpty()){
+        for(const auto& owner:requestedRepair)if(!sheets.contains(owner)){setError(error,"Drawing repair selection is outside the changed geometry scope.");return false;}
+        SceneDocument staged;staged.parts_=candidate;staged.drawingReadinessPolicy_=drawingReadinessPolicy_;
+        if(repairAllAffected){if(!staged.reviewDrawingRepair49(requestedRepair,true,&repairReport,error))return false;}
+        else if(!staged.reviewDrawingRepair49(repairOwners,true,&repairReport,error))return false;
+        candidate=std::move(staged.parts_);
+    }
+    if(!jointRepairs.isEmpty())repairReport+=QStringLiteral("\nReviewed joint witness replacements:\n")+jointRepairs.join("\n");
+    if(!familyReport.isEmpty())repairReport+=QStringLiteral("\nComponent family update:\n")+familyReport;
+    if(!fitBodies.isEmpty()){
+        SceneDocument staged;staged.parts_=candidate;QVector<AssemblyFitPair> pairs;
+        if(!inspectAssemblyFit(staged,fitBodies,requiredClearance,&pairs,error))return false;
+        repairReport+=QStringLiteral("\nStaged static assembly fit (%1 pairs):\n").arg(pairs.size())+assemblyFitAuditText(pairs,requiredClearance);
+        if(strictFit&&std::any_of(pairs.cbegin(),pairs.cend(),[&](const AssemblyFitPair& pair){return pair.status==fit::Status::Interference||pair.status==fit::Status::InsufficientClearance||(requiredClearance>1e-7&&pair.status==fit::Status::Contact);})){setError(error,"Staged assembly failed strict clearance/interference review.\n"+repairReport);return false;}
+    }
+    if(approval&&!approval(finished,changes,sheets,repairReport)){setError(error,"Staged engineering review cancelled.");return false;}
+    if(revision!=documentRevisionSerial()){setError(error,"Document changed before staged commit.");return false;}
+    *preview=finished;*affected=std::move(changes);if(impactedSheets)*impactedSheets=sheets;if(drawingReport)*drawingReport=repairReport;
+    if(commit){checkpoint();parts_=std::move(candidate);}if(error)error->clear();return true;
 }
 
 bool SceneDocument::addConstrainedPolygonExtrusion(const SketchModel& sketch,const QStringList& boundaryPointIds,
@@ -7901,6 +8571,7 @@ bool SceneDocument::updateConstrainedPolygonExtrusion(const QString& partId,cons
         setError(error,"Select an extrusion with a persisted editable sketch.");return false;
     }
     const Part& old=parts_[index];
+    if(!old.constrainedInnerLoops70.isEmpty()){setError(error,"Use Edit multi-loop sketch to preserve all cutouts.");return false;}
     if(old.geometryToken!=old.constrainedPolygonGeometryToken||
        (old.hasShapeFeatureTree&&!shapeFeatureTreeCurrent(partId))){
         setError(error,"The sketch dependency is stale after an unsupported direct geometry edit. The body remains unchanged.");return false;
@@ -7937,6 +8608,14 @@ bool SceneDocument::updateConstrainedPolygonExtrusion(const QString& partId,cons
     if(!propagateLinkedBodies(&candidate,error))return false;
     checkpoint();parts_=std::move(candidate);
     return true;
+}
+
+bool SceneDocument::updateConstrainedPolygonExtrusion(const QString& partId,const SketchModel& sketch,
+                                                       const QStringList& boundaryPointIds,double depth,QString* error){
+    const auto* part=find(partId);
+    if(!part||!part->hasConstrainedPolygonDefinition){setError(error,"Select an extrusion with a persisted editable sketch.");return false;}
+    const SketchPlane savedPlane=part->constrainedPolygonPlane;
+    return updateConstrainedPolygonExtrusion(partId,sketch,boundaryPointIds,depth,error,savedPlane);
 }
 
 namespace {
@@ -7984,6 +8663,7 @@ bool SceneDocument::stageConstrainedSketchBatch(
         }
         const Part& before=parts_.at(index);
         const SketchExtrusionRevision& edit=it.value();
+        if(!before.constrainedInnerLoops70.isEmpty()){setError(error,"Single-profile sketch batch cannot edit multi-loop history: "+it.key());return false;}
         if(before.geometryToken!=before.constrainedPolygonGeometryToken||
            (before.hasShapeFeatureTree&&!shapeFeatureTreeCurrent(it.key()))||
            before.hasInterleavedHistory){
@@ -11204,6 +11884,63 @@ bool SceneDocument::commitFaceHoleBatch60(const FaceReference& face,const QVecto
     return commitMachiningShape(face.partId,face.geometryToken,result,error);
 }
 
+// Exact trimmed-face clearance, including curved and internal boundaries.
+bool SceneDocument::buildFastenerBatch63(const FaceReference& ref,const QVector<QVector<double>>& rows,double ligament,TopoDS_Shape* output,QString* error) const {
+    auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!output||rows.isEmpty()||rows.size()>200||!mechanical63::in(ligament,0,10000))return fail("Need 1–200 blind fasteners and a valid web.");
+    if(!canReplaceProfileTarget55(ref.partId,error))return false;
+    const auto* part=find(ref.partId);if(!part||ref.geometryToken.isEmpty()||part->geometryToken!=ref.geometryToken||ref.faceIndex<1)return fail("Stale face reference.");
+    try{
+        TopoDS_Face face;int index=0;for(TopExp_Explorer it(part->shape,TopAbs_FACE);it.More();it.Next())if(++index==ref.faceIndex){face=TopoDS::Face(it.Current());break;}
+        if(face.IsNull()||!BRepCheck_Analyzer(face).IsValid()||BRepAdaptor_Surface(face,true).GetType()!=GeomAbs_Plane)return fail("Select a valid trimmed planar face.");
+        const auto frame=BRepAdaptor_Surface(face,true).Plane().Position();const gp_Vec u(frame.XDirection()),v(frame.YDirection());
+        QVector<HoleCommand> commands;std::vector<planar60::Hole> footprints;std::vector<double> volumes;
+        for(const auto& row:rows){if(row.size()!=8)return fail("Expected X,Y,Z, diameter, depth, style, head diameter, recess depth or angle.");for(double n:row)if(!std::isfinite(n))return fail("Nonfinite fastener input.");
+            if(row[5]!=0&&row[5]!=1&&row[5]!=2)return fail("Style must be 0 simple, 1 counterbore or 2 countersink.");
+            mechanical63::Hole h{row[3],row[4],row[6],row[7],row[7],static_cast<mechanical63::Fastener>(static_cast<int>(row[5]))};mechanical63::Envelope envelope;std::string why;
+            if(!mechanical63::envelope(h,&envelope,&why))return fail(QString::fromStdString(why));
+            HoleCommand cmd;if(!prepareHoleOnPlanarFace(ref,row[0],row[1],row[2],row[3],row[4],false,&cmd,error))return false;
+            cmd.style=static_cast<HoleStyle>(static_cast<int>(row[5]));cmd.headDiameter=row[6];cmd.headDepth=row[7];cmd.sinkAngleDegrees=row[7];
+            const gp_Pnt center(cmd.x,cmd.y,cmd.entryZ);const gp_Vec delta(frame.Location(),center);
+            BRepClass_FaceClassifier classifier(face,center,1e-7);if(classifier.State()!=TopAbs_IN)return fail("Fastener centre is not inside the trimmed face.");
+            const auto vertex=BRepBuilderAPI_MakeVertex(center).Vertex();int edges=0;
+            for(TopExp_Explorer it(face,TopAbs_EDGE);it.More();it.Next()){if(++edges>2048)return fail("Face boundary exceeds review budget.");BRepExtrema_DistShapeShape distance(vertex,it.Current());if(!distance.IsDone()||distance.NbSolution()<1||!std::isfinite(distance.Value())||distance.Value()<=envelope.radius+ligament+1e-6)return fail("Fastener head envelope reaches a face boundary or existing cutout.");}
+            if(!edges)return fail("Face boundary is empty.");footprints.push_back({{delta.Dot(u),delta.Dot(v)},envelope.radius});commands.append(cmd);volumes.push_back(envelope.removedVolume);
+        }
+        std::string why;if(!mechanical63::spacing(footprints,ligament,&why))return fail(QString::fromStdString(why));
+        TopoDS_Shape working=BRepBuilderAPI_Copy(part->shape).Shape();
+        for(int i=0;i<commands.size();++i){auto cmd=commands[i];cmd.sourceShape=working;auto result=buildHolePreview(cmd);if(result.shape.IsNull())return fail(result.error);GProp_GProps before,after;BRepGProp::VolumeProperties(working,before);BRepGProp::VolumeProperties(result.shape,after);const double removed=before.Mass()-after.Mass();if(!std::isfinite(removed)||std::abs(removed-volumes[i])>std::max(1e-6,volumes[i]*1e-6))return fail("Fastener intersects a cavity or exits material before its full blind depth.");working=result.shape;}
+        int solids=0;for(TopExp_Explorer it(working,TopAbs_SOLID);it.More();it.Next())++solids;if(solids!=1||!validShape(working,error))return fail("Fastener batch must retain one valid solid.");*output=working;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::commitFastenerBatch63(const FaceReference& ref,const QVector<QVector<double>>& rows,double ligament,quint64 revision,QString* error){
+    if(revision!=documentRevisionSerial()){setError(error,"Scene changed after review.");return false;}TopoDS_Shape result;if(!buildFastenerBatch63(ref,rows,ligament,&result,error))return false;return commitMachiningShape(ref.partId,ref.geometryToken,result,error);
+}
+// Detached constant-thickness sheet from the selected convex face boundary.
+// The source remains untouched; fold direction is negative local plane normal.
+bool SceneDocument::buildEdgeFlange63(const FaceReference& ref,int edgeIndex,double thickness,double radius,double length,double angle,TopoDS_Shape* output,QString* error) const {
+    auto fail=[&](const QString& why){setError(error,why);return false;};QVector<QVector<double>> outline;
+    if(!output||!planarFaceOutline60(ref,&outline,error))return false;
+    if(edgeIndex<1||edgeIndex>outline.size())return fail("Boundary edge index out of range.");
+    mechanical63::FlangeSection section;std::string why;if(!mechanical63::flange({thickness,radius,length,angle,.33},&section,&why))return fail(QString::fromStdString(why));
+    try{const auto* part=find(ref.partId);if(!part)return fail("Missing flange source.");TopoDS_Face face;int i=0;for(TopExp_Explorer it(part->shape,TopAbs_FACE);it.More();it.Next())if(++i==ref.faceIndex){face=TopoDS::Face(it.Current());break;}if(face.IsNull())return fail("Missing flange face.");
+        const auto frame=BRepAdaptor_Surface(face,true).Plane().Position();const gp_Vec u(frame.XDirection()),v(frame.YDirection()),n(frame.Direction());
+        const auto a=outline[edgeIndex-1],b=outline[edgeIndex%outline.size()];const gp_Pnt origin=frame.Location().Translated(u*a[0]+v*a[1]);const gp_Vec axis=u*(b[0]-a[0])+v*(b[1]-a[1]);const gp_Vec outward=axis.Crossed(n).Normalized();
+        auto point=[&](planar60::Point p){return origin.Translated(outward*p.x+n*p.y);};
+        BRepBuilderAPI_MakeWire wire;auto line=[&](planar60::Point a,planar60::Point b){wire.Add(BRepBuilderAPI_MakeEdge(point(a),point(b)).Edge());};auto arc=[&](planar60::Point a,planar60::Point m,planar60::Point b){GC_MakeArcOfCircle curve(point(a),point(m),point(b));if(!curve.IsDone())return false;wire.Add(BRepBuilderAPI_MakeEdge(curve.Value()).Edge());return wire.IsDone();};
+        if(!arc(section.outerStart,section.outerMid,section.outerEnd))return fail("Outer bend arc failed.");line(section.outerEnd,section.outerTip);line(section.outerTip,section.innerTip);line(section.innerTip,section.innerEnd);if(!arc(section.innerEnd,section.innerMid,section.innerStart))return fail("Inner bend arc failed.");line(section.innerStart,section.outerStart);if(!wire.IsDone())return fail("Flange section wire failed.");
+        BRepBuilderAPI_MakeFace crossSection(wire.Wire());if(!crossSection.IsDone())return fail("Flange section face failed.");
+        const auto base=BRepPrimAPI_MakePrism(face,n*(-thickness)).Shape();const auto flange=BRepPrimAPI_MakePrism(crossSection.Face(),axis).Shape();
+        TopoDS_Shape result;if(!linkedBooleanResult(base,flange,"Fuse",&result,error))return false;
+        int solids=0;for(TopExp_Explorer it(result,TopAbs_SOLID);it.More();it.Next())++solids;if(solids!=1||!validShape(result,error))return fail("Flange and blank must form one valid solid.");
+        GProp_GProps area,vol;BRepGProp::SurfaceProperties(face,area);BRepGProp::VolumeProperties(result,vol);const double expected=area.Mass()*thickness+section.area*axis.Magnitude();if(!std::isfinite(vol.Mass())||std::abs(vol.Mass()-expected)>std::max(1e-6,expected*1e-6))return fail("Flange volume differs from blank plus bend section; possible overlap.");
+        *output=result;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+bool SceneDocument::commitEdgeFlange63(const FaceReference& ref,int edgeIndex,double thickness,double radius,double length,double angle,quint64 revision,QString* error){
+    if(revision!=documentRevisionSerial()||parts_.size()>=kMaxObjects){setError(error,"Scene changed or object limit reached.");return false;}TopoDS_Shape result;if(!buildEdgeFlange63(ref,edgeIndex,thickness,radius,length,angle,&result,error))return false;Part part{generatedId(),uniqueName("Edge Flange Solid"),result};checkpoint();parts_.append(std::move(part));return true;
+}
+
 bool SceneDocument::prepareCounterbore(const QString& id,double x,double y,double entryZ,double diameter,double depth,
                                        bool throughAll,double headDiameter,double headDepth,HoleCommand* command,
                                        QString* error) const {
@@ -12372,6 +13109,16 @@ bool SceneDocument::eraseMany(const QStringList& ids, QString* error) {
     for (const auto& id : ids) requested.insert(id);
     if (requested.isEmpty()) return true;
     for (const auto& id : requested) if (!find(id)) { setError(error, "One or more selected bodies no longer exist."); return false; }
+    for(const auto& member:parts_)if(!member.subassemblyPattern74.isEmpty()){
+        subpattern74::Receipt r;if(!subpattern74::decode(member.subassemblyPattern74,member.id,&r)){setError(error,"Invalid subassembly pattern receipt.");return false;}
+        if(!requested.contains(member.id)&&(requested.contains(r.root)||requested.contains(r.member)||requested.contains(r.parent))){setError(error,"Remove the complete reviewed subassembly pattern before deleting source members.");return false;}
+        if(requested.contains(member.id))for(const auto& other:parts_)if(other.subassemblyPattern74.value("root").toString()==r.root&&!requested.contains(other.id)){setError(error,"Delete all generated subassembly pattern members together.");return false;}
+    }
+    for(const auto& member:parts_)if(!member.componentPattern71.isEmpty()){
+        pattern71::Receipt receipt;if(!pattern71::decode(member.componentPattern71,member.id,&receipt)){setError(error,"Invalid component pattern receipt.");return false;}
+        if(!requested.contains(member.id)&&requested.contains(receipt.source)){setError(error,"Include every reviewed pattern member before deleting its source.");return false;}
+        if(requested.contains(member.id))for(const auto& other:parts_)if(!other.componentPattern71.isEmpty()&&other.componentPattern71.value("source").toString()==receipt.source&&!requested.contains(other.id)){setError(error,"Delete the complete reviewed pattern family (all generated members) together.");return false;}
+    }
     for(const Part& part:parts_)if(!part.profileFeature61.isEmpty()&&!requested.contains(part.id)){
         ProfileSolidRequest54 request;QString token;if(!profile61::decode(part.profileFeature61,part.id,&token,&request,error))return false;
         const auto refs=profile61::sources(request);for(auto it=refs.cbegin();it!=refs.cend();++it)if(requested.contains(it.key())){setError(error,"Delete the dependent tracked profile too, or detach its definition first: "+part.name);return false;}
@@ -12441,14 +13188,14 @@ bool SceneDocument::eraseMany(const QStringList& ids, QString* error) {
 }
 
 void SceneDocument::clear() {
-    if(!parts_.isEmpty()||!liveRigidMateFixed_.isEmpty()||!liveArticulatedFixed_.isEmpty()){
-        checkpoint();parts_.clear();liveRigidMateFixed_.clear();liveRigidMates_.clear();
+    if(!parts_.isEmpty()||!liveRigidMateFixed_.isEmpty()||!liveArticulatedFixed_.isEmpty()||!motionLinks64_.isEmpty()){
+        checkpoint();parts_.clear();motionLinks64_={};liveRigidMateFixed_.clear();liveRigidMates_.clear();
         liveArticulatedFixed_.clear();liveArticulatedJoints_.clear();
         liveArticulatedReferencePoses_.clear();
     }
 }
 void SceneDocument::newDocument() {
-    parts_.clear(); undo_.clear(); redo_.clear(); path_.clear();
+    parts_.clear(); motionLinks64_={}; undo_.clear(); redo_.clear(); path_.clear();
     drawingReadinessPolicy_={};
     liveRigidMateFixed_.clear();liveRigidMates_.clear();
     liveArticulatedFixed_.clear();liveArticulatedJoints_.clear();
@@ -12461,13 +13208,14 @@ bool SceneDocument::undo() {
     for (auto& part : snapshotParts) part.shape = BRepBuilderAPI_Copy(part.shape).Shape();
     redo_.append({std::move(snapshotParts),drawingReadinessPolicy_,revision_,
                   liveRigidMateFixed_,liveRigidMates_,
-                  liveArticulatedFixed_,liveArticulatedJoints_,liveArticulatedReferencePoses_});
+                  liveArticulatedFixed_,liveArticulatedJoints_,liveArticulatedReferencePoses_,motionLinks64_});
     const Snapshot previous = undo_.takeLast();
     parts_ = previous.parts; drawingReadinessPolicy_=previous.drawingReadinessPolicy;
     liveRigidMateFixed_=previous.liveRigidMateFixed;liveRigidMates_=previous.liveRigidMates;
     liveArticulatedFixed_=previous.liveArticulatedFixed;
     liveArticulatedJoints_=previous.liveArticulatedJoints;
     liveArticulatedReferencePoses_=previous.liveArticulatedReferencePoses;
+    motionLinks64_=previous.motionLinks64;
     revision_ = previous.revision;
     return true;
 }
@@ -12477,7 +13225,7 @@ bool SceneDocument::redo() {
     for (auto& part : snapshotParts) part.shape = BRepBuilderAPI_Copy(part.shape).Shape();
     undo_.append({std::move(snapshotParts),drawingReadinessPolicy_,revision_,
                   liveRigidMateFixed_,liveRigidMates_,
-                  liveArticulatedFixed_,liveArticulatedJoints_,liveArticulatedReferencePoses_});
+                  liveArticulatedFixed_,liveArticulatedJoints_,liveArticulatedReferencePoses_,motionLinks64_});
     if (undo_.size() > kHistoryDepth) undo_.removeFirst();
     const Snapshot next = redo_.takeLast();
     parts_ = next.parts; drawingReadinessPolicy_=next.drawingReadinessPolicy;
@@ -12485,6 +13233,7 @@ bool SceneDocument::redo() {
     liveArticulatedFixed_=next.liveArticulatedFixed;
     liveArticulatedJoints_=next.liveArticulatedJoints;
     liveArticulatedReferencePoses_=next.liveArticulatedReferencePoses;
+    motionLinks64_=next.motionLinks64;
     revision_ = next.revision;
     return true;
 }
@@ -12492,6 +13241,10 @@ bool SceneDocument::redo() {
 bool SceneDocument::saveAs(const QString& path, QString* error) {
     if (path.trimmed().isEmpty()) { setError(error, "Provide a file path."); return false; }
     try {
+        if(!subpattern74::validate(parts_,error))return false;
+        if(std::any_of(liveArticulatedJoints_.cbegin(),liveArticulatedJoints_.cend(),[](const auto& j){return j.pivot.x!=0||j.pivot.y!=0||j.pivot.z!=0||j.parentRadius76!=0||j.childRadius76!=0;})){
+            QVector<Part> verified;bool moved=false;if(!stageLiveArticulatedRegeneration(liveArticulatedJoints_,&verified,&moved,error))return false;
+            if(moved){setError(error,"Live pivot network must be refreshed before saving its pose.");return false;}}
         if(std::any_of(parts_.cbegin(),parts_.cend(),[](const Part& p){return !p.profileFeature61.isEmpty();})&&!planLinkedBodyOrder(parts_,nullptr,error))return false;
         int profileCount=0;
         for(const auto& part:parts_)if(!part.profileFeature61.isEmpty()){
@@ -12654,6 +13407,8 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
             item.insert("geometry_token",part.geometryToken);
             if(!part.profileFeature61.isEmpty())item.insert("profile_feature_61",part.profileFeature61);
             if(!part.externalComponent62.isEmpty())item.insert("external_component_62",part.externalComponent62);
+            if(!part.componentPattern71.isEmpty())item.insert("component_pattern_71",part.componentPattern71);
+            if(!part.subassemblyPattern74.isEmpty())item.insert("subassembly_pattern_74",part.subassemblyPattern74);
             if(!part.linkedFoldedFlatSourceId.isEmpty()){
                 QJsonObject flatLink;
                 flatLink.insert("source_id",part.linkedFoldedFlatSourceId);
@@ -12698,7 +13453,10 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
                 QJsonArray motionKeys;for(const JointMotionKeyframe& key:part.jointMotionKeyframes){
                     QJsonObject record;record.insert("time_seconds",key.timeSeconds);record.insert("value",key.value);motionKeys.append(record);
                 }
-                joint.insert("motion_keyframes",motionKeys);item.insert("assembly_joint",joint);
+                joint.insert("motion_keyframes",motionKeys);
+                if(part.jointParentCylinderRadius71!=0||part.jointChildCylinderRadius71!=0)joint.insert("cylinder_anchor_71",QJsonObject{{"parent_radius_mm",part.jointParentCylinderRadius71},{"child_radius_mm",part.jointChildCylinderRadius71}});
+                if(part.jointPlaneAnchor74)joint.insert("plane_anchor_74",true);
+                item.insert("assembly_joint",joint);
             }else item.insert("assembly_joint",QJsonValue::Null);
             if(part.hasDrawingSettings){
                 QJsonObject views,centers;
@@ -12790,7 +13548,12 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
                 drawing.insert("checked_by",part.drawingSettings.checkedBy);drawing.insert("issue_date",part.drawingSettings.issueDate);drawing.insert("revision",part.drawingSettings.revision);
                 item.insert("drawing_settings",drawing);
             }else item.insert("drawing_settings",QJsonValue::Null);
-            if(part.hasConstrainedPolygonDefinition){
+            if(part.hasConstrainedPolygonDefinition&&!part.constrainedInnerLoops70.isEmpty()){
+                QJsonObject definition{{"type","constrained-multi-loop-extrusion-v1"},{"loops",savedMultiLoops70(part)},
+                    {"depth_mm",part.constrainedPolygonDepthMm},{"plane",sketchPlaneToJson(part.constrainedPolygonPlane)},
+                    {"geometry_token",part.constrainedPolygonGeometryToken}};
+                item.insert("parametric_definition",definition);
+            }else if(part.hasConstrainedPolygonDefinition){
                 QJsonObject definition;definition.insert("type","constrained-polygon-extrusion-v1");
                 definition.insert("sketch",sketchModelToJson(part.constrainedPolygonSketch));
                 QJsonArray boundary;for(const QString& id:part.constrainedPolygonBoundary)boundary.append(id);
@@ -12927,7 +13690,8 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
                 QJsonArray rotation;for(double value:frame.rotation)rotation.append(value);
                 data.insert("rotation",rotation);return data;
             };
-            QJsonObject network;network.insert("version",1);
+            const bool pivotVersion=std::any_of(liveArticulatedJoints_.cbegin(),liveArticulatedJoints_.cend(),[](const auto& j){return j.pivot.x!=0||j.pivot.y!=0||j.pivot.z!=0||j.parentRadius76!=0||j.childRadius76!=0;});
+            QJsonObject network;network.insert("version",pivotVersion?2:1);
             network.insert("fixed",liveArticulatedFixed_);
             QJsonArray edges;
             for(const auto& joint:liveArticulatedJoints_){
@@ -12937,6 +13701,7 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
                 item.insert("kind",static_cast<int>(joint.kind));
                 item.insert("child_at_zero",frameJson(joint.childAtZero));
                 item.insert("axis",vectorJson(joint.axis));
+                if(pivotVersion){item.insert("pivot",vectorJson(joint.pivot));item.insert("parent_radius_mm",joint.parentRadius76);item.insert("child_radius_mm",joint.childRadius76);}
                 item.insert("initial",joint.initial);item.insert("min",joint.minimum);
                 item.insert("max",joint.maximum);item.insert("driven",joint.driven);
                 edges.append(item);
@@ -12951,6 +13716,7 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
             network.insert("reference_poses",frames);
             root.insert("live_articulated_mates",network);
         }
+        if(!motionLinks64_.isEmpty())root.insert("motion_links_64",motionLinks64_);
         root.insert("parts",array);
         const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
         if (bytes.size() > kMaxFileBytes) { setError(error, "Project exceeds native format size limit (96 MiB)."); return false; }
@@ -13516,6 +14282,16 @@ bool SceneDocument::load(const QString& path, QString* error) {
                 if(schema!=kSchema24||!raw.isObject()||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>65536||!profile61::decode(raw.toObject(),candidate.last().id,&token,&request,error)){setError(error,"Invalid saved tracked profile definition.");return false;}
                 candidate.last().profileFeature61=raw.toObject();
             }
+            if(item.contains("subassembly_pattern_74")){
+                const auto raw=item.value("subassembly_pattern_74");subpattern74::Receipt receipt;
+                if(schema!=kSchema24||!raw.isObject()||!subpattern74::decode(raw.toObject(),candidate.last().id,&receipt)){setError(error,"Invalid saved subassembly pattern receipt.");return false;}
+                candidate.last().subassemblyPattern74=raw.toObject();
+            }
+            if(item.contains("component_pattern_71")){
+                const auto raw=item.value("component_pattern_71");pattern71::Receipt receipt;
+                if(schema!=kSchema24||!raw.isObject()||!pattern71::decode(raw.toObject(),candidate.last().id,&receipt)){setError(error,"Invalid saved component pattern receipt.");return false;}
+                candidate.last().componentPattern71=raw.toObject();
+            }
             if(item.contains("external_component_62")){
                 const auto raw=item.value("external_component_62");
                 if(schema!=kSchema24||!raw.isObject()||raw.toObject().isEmpty()||QJsonDocument(raw.toObject()).toJson(QJsonDocument::Compact).size()>4096){setError(error,"Invalid external component record.");return false;}
@@ -13617,6 +14393,14 @@ bool SceneDocument::load(const QString& path, QString* error) {
                             setError(error,"Invalid saved prismatic joint travel record.");return false;
                         }
                     }
+                    const auto anchor=joint.value("cylinder_anchor_71");
+                    if(!anchor.isUndefined()){
+                        const auto obj=anchor.toObject();const auto a=obj.value("parent_radius_mm"),b=obj.value("child_radius_mm");
+                        if(schema!=kSchema24||(type!="Revolute"&&!prismatic)||!anchor.isObject()||obj.size()!=2||!a.isDouble()||!b.isDouble()||!std::isfinite(a.toDouble())||!std::isfinite(b.toDouble())||a.toDouble()<=1e-9||b.toDouble()<=1e-9||a.toDouble()>1e9||b.toDouble()>1e9){setError(error,"Invalid persisted cylindrical joint anchor.");return false;}
+                        loaded.jointParentCylinderRadius71=a.toDouble();loaded.jointChildCylinderRadius71=b.toDouble();
+                    }
+                    const auto planeAnchor=joint.value("plane_anchor_74");
+                    if(!planeAnchor.isUndefined()){if(schema!=kSchema24||type!="Rigid"||!planeAnchor.isBool()||!planeAnchor.toBool()){setError(error,"Invalid persisted rigid plane anchor.");return false;}loaded.jointPlaneAnchor74=true;}
                     const QJsonValue keyValue=joint.value("motion_keyframes");
                     if(!keyValue.isUndefined()&&!keyValue.isArray()){setError(error,"Invalid saved joint motion track.");return false;}
                     if(keyValue.isArray()){
@@ -13893,7 +14677,26 @@ bool SceneDocument::load(const QString& path, QString* error) {
                 const QJsonValue raw=item.value("parametric_definition");
                 if(raw.isObject()){
                     const QJsonObject definition=raw.toObject();
-                    if(definition.value("type").toString()==QStringLiteral("constrained-polygon-extrusion-v1")){
+                    if(definition.value("type").toString()==QStringLiteral("constrained-multi-loop-extrusion-v1")){
+                        auto& loaded=candidate.last();const auto token=definition.value("geometry_token").toString();
+                        const double depth=definition.value("depth_mm").toDouble();
+                        if(schema!=kSchema24||definition.size()!=5||!definition.value("loops").isArray()||!definition.value("plane").isObject()||
+                           !definition.value("depth_mm").isDouble()||!finitePositive(depth)||!definition.value("geometry_token").isString()||token.isEmpty()||token.size()>64||token.contains('\n')||token.contains('\r')||
+                           loaded.isSurfaceBody||loaded.hasLinkedBoolean||loaded.hasLinkedSketchExtrusion||loaded.hasInPlaceSketchFeature||loaded.hasInterleavedHistory||!loaded.profileFeature61.isEmpty()){
+                            setError(error,"Invalid or competing multi-loop history definition.");return false;
+                        }
+                        QVector<SketchModel> loops;QVector<QStringList> boundaries;SketchPlane plane;
+                        if(!decodeMultiLoops70(definition.value("loops").toArray(),&loops,&boundaries,error)||!sketchPlaneFromJson(definition.value("plane").toObject(),&plane,error))return false;
+                        TopoDS_Shape rebuilt;if(!buildMultiLoopSketch60(loops,boundaries,depth,plane,&rebuilt,error))return false;
+                        if(loaded.geometryToken==token){
+                            const auto stored=loaded.hasShapeFeatureTree?loaded.shapeFeatureBase:loaded.shape;
+                            BRepAlgoAPI_Common common(rebuilt,stored);common.Build();
+                            if(!common.IsDone()||common.HasErrors()||common.Shape().IsNull()){setError(error,"Cannot verify saved multi-loop solid overlap.");return false;}
+                            GProp_GProps a,b,shared;BRepGProp::VolumeProperties(rebuilt,a);BRepGProp::VolumeProperties(stored,b);BRepGProp::VolumeProperties(common.Shape(),shared);
+                            if(!multiloop69::sameVolumeOverlap(a.Mass(),b.Mass(),shared.Mass())){setError(error,"Saved multi-loop recipe does not match its solid.");return false;}
+                        }
+                        assignMultiLoops70(loaded,loops,boundaries,depth,plane,token);
+                    }else if(definition.value("type").toString()==QStringLiteral("constrained-polygon-extrusion-v1")){
                         const QJsonArray boundary=definition.value("boundary").toArray();
                         if((schema!=kSchema21&&(schema!=kSchema22&&(schema!=kSchema23&&schema!=kSchema24)))||(definition.size()!=5&&definition.size()!=6)||
                            (definition.size()==6&&(schema!=kSchema24||!definition.value("plane").isObject()))||
@@ -14660,6 +15463,15 @@ bool SceneDocument::load(const QString& path, QString* error) {
             cursor=&*next;
         }
     }
+    if(!subpattern74::validate(candidate,error))return false;
+    QMap<QString,QSet<int>> patternIndices;QMap<QString,pattern71::Receipt> patternFamilies;
+    for(const auto& member:candidate)if(!member.componentPattern71.isEmpty()){
+        pattern71::Receipt receipt;const auto source=std::find_if(candidate.cbegin(),candidate.cend(),[&](const Part& p){return p.id==member.componentPattern71.value("source").toString();});
+        if(!pattern71::decode(member.componentPattern71,member.id,&receipt)||source==candidate.cend()||!source->componentPattern71.isEmpty()||source->componentDefinitionId.isEmpty()||source->componentDefinitionId!=member.componentDefinitionId||patternIndices[receipt.source].contains(receipt.index)){setError(error,"Invalid saved component pattern family or duplicate ordinal.");return false;}
+        if(patternFamilies.contains(receipt.source)){const auto first=patternFamilies.value(receipt.source);if(first.count!=receipt.count||first.spacing!=receipt.spacing||first.sourceToken!=receipt.sourceToken){setError(error,"Inconsistent saved component pattern definition.");return false;}}
+        patternFamilies.insert(receipt.source,receipt);patternIndices[receipt.source].insert(receipt.index);
+    }
+    for(auto it=patternFamilies.cbegin();it!=patternFamilies.cend();++it)if(patternIndices.value(it.key()).size()!=it.value().count-1){setError(error,"Incomplete saved component pattern family.");return false;}
     // Older scene files did not store a BOM/material revision for linked
     // drawings. Establish a baseline after every source's metadata is loaded.
     for(Part& sheet:candidate)if(sheet.hasDrawingSettings&&sheet.drawingSettings.sourceDataToken.isEmpty()){
@@ -14803,7 +15615,8 @@ bool SceneDocument::load(const QString& path, QString* error) {
             setError(error,"Invalid or conflicting saved articulated network format.");return false;
         }
         const auto network=root.value("live_articulated_mates").toObject();
-        if(network.size()!=4||network.value("version").toInt(-1)!=1||
+        const int articulatedVersion=network.value("version").toInt(-1);
+        if(network.size()!=4||(articulatedVersion!=1&&articulatedVersion!=2)||
            !network.value("fixed").isString()||
            !network.value("joints").isArray()||
            !network.value("reference_poses").isArray()){
@@ -14862,7 +15675,7 @@ bool SceneDocument::load(const QString& path, QString* error) {
             }
             const auto joint=raw.toObject();
             const auto kind=joint.value("kind");
-            if(joint.size()!=9||!joint.value("parent").isString()||
+            if(joint.size()!=(articulatedVersion==2?12:9)||!joint.value("parent").isString()||
                !joint.value("child").isString()||!kind.isDouble()||
                kind.toInt(-1)<0||kind.toInt(-1)>2||kind.toDouble()!=kind.toInt(-1)||
                !joint.value("driven").isBool()||
@@ -14884,6 +15697,11 @@ bool SceneDocument::load(const QString& path, QString* error) {
             parsed.minimum=joint.value("min").toDouble();
             parsed.maximum=joint.value("max").toDouble();
             parsed.driven=joint.value("driven").toBool();
+            if(articulatedVersion==2){
+                const auto a=joint.value("parent_radius_mm"),b=joint.value("child_radius_mm");
+                if(!readVec(joint.value("pivot"),&parsed.pivot)||!a.isDouble()||!b.isDouble()||!std::isfinite(a.toDouble())||!std::isfinite(b.toDouble())||a.toDouble()<0||b.toDouble()<0||((a.toDouble()==0)!=(b.toDouble()==0))){setError(error,"Malformed live pivot or cylinder radii.");return false;}
+                parsed.parentRadius76=a.toDouble();parsed.childRadius76=b.toDouble();
+            }
             loadedArticulatedJoints.append(parsed);
             if(!ids.contains(parsed.parentBodyId))ids.append(parsed.parentBodyId);
             if(!ids.contains(parsed.childBodyId))ids.append(parsed.childBodyId);
@@ -14915,16 +15733,26 @@ bool SceneDocument::load(const QString& path, QString* error) {
             graph.push_back({static_cast<size_t>(ids.indexOf(joint.parentBodyId)),
                              static_cast<size_t>(ids.indexOf(joint.childBodyId)),joint.kind,
                              joint.childAtZero,joint.axis,joint.initial,joint.minimum,
-                             joint.maximum,joint.driven});
+                             joint.maximum,joint.driven,joint.pivot});
         }
         articulated::Solution solution;std::string detail;
         if(!articulated::solveNetwork(static_cast<size_t>(ids.size()),0,graph,&solution,&detail)){
             setError(error,QStringLiteral("Saved articulated mechanism is invalid: ")+
                            QString::fromStdString(detail));return false;
         }
+        if(articulatedVersion==2){SceneDocument probe;probe.parts_=candidate;probe.liveArticulatedFixed_=loadedArticulatedFixed;probe.liveArticulatedJoints_=loadedArticulatedJoints;probe.liveArticulatedReferencePoses_=loadedArticulatedReferences;
+            QVector<Part> verified;bool moved=false;if(!probe.stageLiveArticulatedRegeneration(loadedArticulatedJoints,&verified,&moved,error))return false;
+            if(moved){setError(error,"Saved live pivot geometry is not at its recorded pose; refusing silent regeneration on load.");return false;}}
+    }
+    QJsonObject loadedMotion64;
+    if(root.contains("motion_links_64")){
+        const auto raw=root.value("motion_links_64");QVector<TrackRatio47> parsed;
+        if(!raw.isObject()||!motion64::decode(raw.toObject(),&parsed,error)){setError(error,"Invalid saved project motion definition.");return false;}
+        loadedMotion64=raw.toObject(); // stale inventory may be inspected/cleared, never applied implicitly
     }
     // Transactional load: no part of the original document is touched until all validation succeeds.
     parts_ = std::move(candidate);
+    motionLinks64_=std::move(loadedMotion64);
     drawingReadinessPolicy_=candidateReadinessPolicy;
     liveRigidMateFixed_=loadedMateFixed;liveRigidMates_=std::move(loadedMates);
     liveArticulatedFixed_=loadedArticulatedFixed;

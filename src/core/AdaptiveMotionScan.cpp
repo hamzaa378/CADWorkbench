@@ -13,12 +13,17 @@ bool boundEnabled(const Settings& settings){
     return settings.provenRelativeSpeedBoundMmPerSecond>=0.0;
 }
 // The distance between moving solids is Lipschitz continuous when an upper
-// bound on relative surface speed is known. For any time in [a,b], an endpoint
-// lies at most (b-a)/2 away. A deliberately conservative bound is therefore
-// min(clearance(a),clearance(b)) - speedBound*(b-a)/2.
+// bound on relative surface speed is known. Intersect the two lower cones
+// rather than throwing away the larger endpoint measurement. The clamp to
+// the smaller endpoint is necessary for near-inconsistent measurements.
 double guaranteedClearance(const Observation& a,const Observation& b,const Settings& settings){
-    return std::min(a.clearanceMm,b.clearanceMm)-
-           settings.provenRelativeSpeedBoundMmPerSecond*(b.timeSeconds-a.timeSeconds)*0.5;
+    const double excursion=settings.provenRelativeSpeedBoundMmPerSecond*(b.timeSeconds-a.timeSeconds);
+    const double low=std::min(a.clearanceMm,b.clearanceMm),high=std::max(a.clearanceMm,b.clearanceMm);
+    if(!std::isfinite(excursion))return -std::numeric_limits<double>::infinity();
+    // Fall back to the old conservative formula when numerical slack is used
+    // by the separate consistency test. No optimistic extrapolation.
+    if(high-low>excursion)return low-excursion*0.5;
+    return low-(excursion-(high-low))*0.5;
 }
 bool speedBoundConsistent(const Observation& a,const Observation& b,const Settings& settings){
     if(!boundEnabled(settings))return true;
@@ -42,7 +47,8 @@ bool needsRefinement(const Observation& a,const Observation& b,const Settings& s
     const double width=b.timeSeconds-a.timeSeconds;
     if(!(width>settings.fineStepSeconds)||!(std::midpoint(a.timeSeconds,b.timeSeconds)>a.timeSeconds) ||
        !(std::midpoint(a.timeSeconds,b.timeSeconds)<b.timeSeconds))return false;
-    const bool risk=a.overlapVolumeMm3>0||b.overlapVolumeMm3>0||
+    const bool risk=(boundEnabled(settings)&&guaranteedClearance(a,b,settings)<=settings.safetyClearanceMm+1e-8)||
+        a.overlapVolumeMm3>0||b.overlapVolumeMm3>0||
         std::min(a.clearanceMm,b.clearanceMm)<=settings.safetyClearanceMm||
         std::abs(a.clearanceMm-b.clearanceMm)>settings.safetyClearanceMm;
     if(width<= (risk?settings.fineStepSeconds:settings.coarseStepSeconds))return false;

@@ -1,0 +1,3 @@
+PASS assembly_gap_closure76_portable_tests.cpp
+19752 assertions passed
+PASS: 1 portable C++ regression executables

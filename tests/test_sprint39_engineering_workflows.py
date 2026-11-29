@@ -22,9 +22,10 @@ class EngineeringWorkflows39(unittest.TestCase):
             self.assertIn(t,f)
     def test_pose_native(self):
         src=read('src/core/RobotPoseScene39.cpp')
-        for t in ('industrialRobotRecipe38','robot39::targetOrientation','robot39::solve','reviewAssemblyPoseChecked36(selected,target,commit','&issue,9)'):
+        for t in ('industrialRobotRecipe38','robot39::targetOrientation','robot39::solve','reviewAssemblyPoseChecked36(selected,target,commit','&issue,sampleCount)','sampleCount<9||sampleCount>33'):
             self.assertIn(t,src)
         self.assertNotIn('checkpoint();',src)
+        self.assertIn('int sampleCount=9',read('src/core/SceneDocument.h'))
         self.assertIn('planIndustrialRobotPose39(ids.last()',read('tests/articulated_assembly_scene_v170_tests.cpp'))
     def test_cut_ui(self):
         ui=read('src/ui/MainWindow.cpp')

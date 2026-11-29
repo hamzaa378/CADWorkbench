@@ -1,4 +1,4 @@
-"""Verify Sprint62 candidate integrity, S44 baseline provenance and optional Git index."""
+"""Verify Sprint65 candidate integrity, S44 baseline provenance and optional Git index."""
 from pathlib import Path, PurePosixPath
 import argparse
 import hashlib
@@ -115,10 +115,58 @@ def main():
     s61_prior = read_manifest(s61)
     require(set(s61_prior).issubset(expected), 'S61 files omitted')
     print('S61 tracked files modified: '+str(sorted(name for name,value in s61_prior.items() if expected[name]!=value)))
+    s62 = ROOT / 'docs/s62_baseline/SHA256SUMS.txt'
+    require(sha(s62) == '914f126bf802021baf89c48a6abc9370b3e6a395fc4b86f8cb963222b81b3457', 'S62 baseline manifest mismatch')
+    s62_prior = read_manifest(s62)
+    require(set(s62_prior).issubset(expected), 'S62 files omitted')
+    print('S62 tracked files modified: '+str(sorted(name for name,value in s62_prior.items() if expected[name]!=value)))
+    s63 = ROOT / 'docs/s63_baseline/SHA256SUMS.txt'
+    require(sha(s63) == '9c79d85cb1f9fcff0df129362ce5870ee99e8db3d4d926ebf0b215215ff0a84d', 'S63 baseline manifest mismatch')
+    s63_prior = read_manifest(s63)
+    require(set(s63_prior).issubset(expected), 'S63 files omitted')
+    print('S63 tracked files modified: '+str(sorted(name for name,value in s63_prior.items() if expected[name]!=value)))
+    s64 = ROOT / 'docs/s64_baseline/SHA256SUMS.txt'
+    require(sha(s64) == 'd07c710ad1fa7e8afad84eb7d5f1c8fbc607528bdfab297b9bfffd36c8c4508b', 'S64 baseline manifest mismatch')
+    s64_prior = read_manifest(s64)
+    require(set(s64_prior).issubset(expected), 'S64 files omitted')
+    print('S64 tracked files modified: '+str(sorted(name for name,value in s64_prior.items() if expected[name]!=value)))
+    s65 = ROOT / 'docs/s65_original_baseline/SHA256SUMS.txt'
+    require(sha(s65) == '1dd325491bc098fc06b230043d3e7039b27b7d3f01c5388234a2a77669392bf5', 'S65 original baseline manifest mismatch')
+    require(set(read_manifest(s65)).issubset(expected), 'S65 original files omitted')
+    predecessor = ROOT / 'docs/s65_hf1_compilefix1_baseline/SHA256SUMS.txt'
+    require(sha(predecessor) == '4f8e4e99418ab75b0309c72870b1db1c70447cc4c0a79be8407a33758fd33c89', 'S65 HF1 CompileFix1 predecessor mismatch')
+    require(set(read_manifest(predecessor)).issubset(expected), 'S65 HF1 CompileFix1 files omitted')
+    pass1 = ROOT / 'docs/mega_a_pass1_baseline/SHA256SUMS.txt'
+    require(sha(pass1) == 'aecb3e2970a947d4d5bf66a270b8a4f20edb299576a962eca76887bb100ce013', 'Mega A pass 1 predecessor mismatch')
+    require(set(read_manifest(pass1)).issubset(expected), 'Mega A pass 1 files omitted')
+    pass2 = ROOT / 'docs/mega_a_pass2_baseline/SHA256SUMS.txt'
+    require(sha(pass2) == '215131c01f54783bc3b59a0f85a34cb32b269c85a43a7f40d0376d2d5e612534', 'Mega A pass 2 predecessor mismatch')
+    require(set(read_manifest(pass2)).issubset(expected), 'Mega A pass 2 files omitted')
+    pass3 = ROOT / 'docs/mega_a_pass3_baseline/SHA256SUMS.txt'
+    require(sha(pass3) == '95bd6bcc7ab548349cfb3bf302b8ab6eaddf8b0e172c5e96df85063a2c990cb9', 'Mega A pass 3 predecessor mismatch')
+    require(set(read_manifest(pass3)).issubset(expected), 'Mega A pass 3 files omitted')
+    pass4 = ROOT / 'docs/mega_a_pass4_baseline/SHA256SUMS.txt'
+    require(sha(pass4) == 'c3f794ef3cf0d8ea0ff17bc092b4ea82db2acd096850311ddc47f86a73d1bf49', 'Mega A pass 4 predecessor mismatch')
+    require(set(read_manifest(pass4)).issubset(expected), 'Mega A pass 4 files omitted')
+    mega_b1 = ROOT / 'docs/mega_b_pass1_baseline/SHA256SUMS.txt'
+    require(sha(mega_b1) == '15885a5964694b6dcfe0680558f9c6d0a70af10788b8df97e99b0c82f9092cdb', 'Mega B pass 1 predecessor mismatch')
+    require(set(read_manifest(mega_b1)).issubset(expected), 'Mega B pass 1 files omitted')
+    mega_b2 = ROOT / 'docs/mega_b_pass2_baseline/SHA256SUMS.txt'
+    require(sha(mega_b2) == '76eae14e60827ddff6b9977e5fbd65a1805788411a823eb12eb344fc58611fe1', 'Mega B pass 2 predecessor mismatch')
+    require(set(read_manifest(mega_b2)).issubset(expected), 'Mega B pass 2 files omitted')
+    mega_b3 = ROOT / 'docs/mega_b_pass3_baseline/SHA256SUMS.txt'
+    require(sha(mega_b3) == '9760a6f02af373589566b85beb51802a009e4f26e06f2d987c0ddd6786131199', 'Mega B pass 3 predecessor mismatch')
+    require(set(read_manifest(mega_b3)).issubset(expected), 'Mega B pass 3 files omitted')
+    mega_b4 = ROOT / 'docs/mega_b_pass4_baseline/SHA256SUMS.txt'
+    require(sha(mega_b4) == '8215fa968b8dea1e854d5793931d6f865d271d7f4adf6fb16535356bbe7e6842', 'Mega B pass 4 predecessor mismatch')
+    require(set(read_manifest(mega_b4)).issubset(expected), 'Mega B pass 4 files omitted')
+    mega_b5 = ROOT / 'docs/mega_b_pass5_baseline/SHA256SUMS.txt'
+    require(sha(mega_b5) == '541a0cee0b3596497b1741765c93437d8777222011bf953a46dad8ae10beac24', 'Mega B Pass 5 predecessor mismatch')
+    require(set(read_manifest(mega_b5)).issubset(expected), 'Mega B Pass 5 files omitted')
     require(not set(MANIFESTS).intersection(expected), 'manifest self reference')
     for name, value in expected.items():
         path = ROOT / name
-        require(path.is_file() and sha(path) == value, 'Sprint62 package file mismatch: '+name)
+        require(path.is_file() and sha(path) == value, 'Sprint65 package file mismatch: '+name)
     expected.update({m: digest for m in MANIFESTS})
     if args.git_index:
         prefix = ['git', '-C', str(ROOT)]
@@ -129,7 +177,7 @@ def main():
             data = subprocess.check_output(prefix + ['show', ':'+name])
             require(hashlib.sha256(data).hexdigest() == value, 'Git index byte mismatch: '+name)
         print(f'PASS: all {len(expected)} Git index files match the package.')
-    print(f'PASS: Sprint62 package {len(expected)-2} tracked hashes plus both manifests; manifest SHA256 {digest}')
+    print(f'PASS: Sprint65 package {len(expected)-2} tracked hashes plus both manifests; manifest SHA256 {digest}')
 
 if __name__ == '__main__':
     main()

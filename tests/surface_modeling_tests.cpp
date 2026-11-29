@@ -7,7 +7,13 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <GProp_GProps.hxx>
+#include <TopExp_Explorer.hxx>
+#include <TopAbs_ShapeEnum.hxx>
+#include <TopoDS.hxx>
 #include <gp_Pnt.hxx>
+#include <gp_Circ.hxx>
+#include <gp_Ax2.hxx>
+#include <gp_Dir.hxx>
 
 #include <cstdlib>
 #include <cmath>
@@ -182,6 +188,51 @@ int main(){
                 "Open ruled-shell geometry with unequal edge counts is invalid.");
         require(!cad::makeRuledSurfaceShell(squareWire(0),squareWire(5),nullptr,&error),
                 "Null ruled-shell output was accepted.");
+        std::vector<TopoDS_Edge> boundary;
+        const std::vector<gp_Pnt> points{{0,0,0},{10,0,0},{10,8,0},{0,8,0}};
+        for(size_t i=0;i<points.size();++i)boundary.push_back(BRepBuilderAPI_MakeEdge(points[i],points[(i+1)%points.size()]).Edge());
+        boundary[1].Reverse();TopoDS_Face patch;
+        require(cad::makeBoundaryPatch64(boundary,&patch,&error),"S64 boundary fill failed.");
+        GProp_GProps patchArea;BRepGProp::SurfaceProperties(patch,patchArea);
+        require(BRepCheck_Analyzer(patch).IsValid()&&std::abs(patchArea.Mass()-80)<1e-3,"S64 planar patch area.");
+        // Reproduce a non-cyclic selection enumeration (opposite edges first).
+        std::vector<TopoDS_Edge> shuffled{boundary[0],boundary[2],boundary[1],boundary[3]};
+        TopoDS_Face shuffledPatch;
+        require(cad::makeBoundaryPatch64(shuffled,&shuffledPatch,&error),"S65 HF1 unordered boundary fill failed.");
+        GProp_GProps shuffledArea;BRepGProp::SurfaceProperties(shuffledPatch,shuffledArea);
+        require(BRepCheck_Analyzer(shuffledPatch).IsValid()&&std::abs(shuffledArea.Mass()-80)<1e-3,"S65 HF1 shuffled patch area.");
+        // Exercise the exact construction class in the recorded UI fixture:
+        // an extruded edge, whose kernel traversal is not necessarily cyclic.
+        TopoDS_Face rectangleFixture;
+        const auto fixtureEdge=BRepBuilderAPI_MakeEdge(gp_Pnt(60,40,10),gp_Pnt(0,40,10)).Edge();
+        require(cad::makeExtrudedSurface(fixtureEdge,gp_Vec(0,40,0),&rectangleFixture,&error),"S65 HF1 extruded fixture.");
+        std::vector<TopoDS_Edge> fixtureEdges;
+        for(TopExp_Explorer exp(rectangleFixture,TopAbs_EDGE);exp.More();exp.Next())fixtureEdges.push_back(TopoDS::Edge(exp.Current()));
+        TopoDS_Face fixturePatch;require(fixtureEdges.size()==4&&cad::makeBoundaryPatch64(fixtureEdges,&fixturePatch,&error),"S65 HF1 fixture traversal fill.");
+        GProp_GProps fixtureArea;BRepGProp::SurfaceProperties(fixturePatch,fixtureArea);
+        require(BRepCheck_Analyzer(fixturePatch).IsValid()&&std::abs(fixtureArea.Mass()-2400)<1e-3,"S65 HF1 actual fixture area.");
+        auto duplicate=boundary;duplicate.push_back(boundary[0]);TopoDS_Face preservedBoundaryPatch=patch;
+        require(!cad::makeBoundaryPatch64(duplicate,&preservedBoundaryPatch,&error)&&preservedBoundaryPatch.IsSame(patch),"S65 HF1 duplicate rejection preserves output.");
+        auto openBoundary=boundary;openBoundary.pop_back();TopoDS_Face preservePatch=patch;
+        require(!cad::makeBoundaryPatch64(openBoundary,&preservePatch,&error)&&preservePatch.IsSame(patch),"S64 open boundary rejection preserves output.");
+        // S66: explicit face topology is independent of camera/edge picking.
+        TopoDS_Face explicitPatch;
+        require(cad::makeFaceBoundaryPatch66(rectangleFixture,&explicitPatch,&error)&&!explicitPatch.IsSame(rectangleFixture),"S66 detached face boundary.");
+        GProp_GProps explicitArea;BRepGProp::SurfaceProperties(explicitPatch,explicitArea);
+        require(std::abs(explicitArea.Mass()-2400)<1e-6,"S66 exact planar area.");
+        const auto circleWire=BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(0,0,0),gp_Dir(0,0,1)),2)).Edge()).Wire();
+        const auto disk=BRepBuilderAPI_MakeFace(circleWire).Face();
+        TopoDS_Face diskPatch;require(cad::makeFaceBoundaryPatch66(disk,&diskPatch,&error)&&!diskPatch.IsSame(disk),"S66 single-edge circular boundary.");
+        GProp_GProps diskArea;BRepGProp::SurfaceProperties(diskPatch,diskArea);
+        require(std::abs(diskArea.Mass()-4*std::numbers::pi)<1e-6,"S66 exact circular area.");
+        BRepBuilderAPI_MakeFace annulusBuilder(squareWire(0));
+        // Hole loop lies within the 10 x 10 square and is oriented oppositely.
+        auto hole=BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(5,5,0),gp_Dir(0,0,1)),2)).Edge()).Wire();hole.Reverse();annulusBuilder.Add(hole);
+        TopoDS_Face retained=explicitPatch;require(!cad::makeFaceBoundaryPatch66(annulusBuilder.Face(),&retained,&error)&&retained.IsSame(explicitPatch),"S66 inner loop rejection preserves output.");
+        require(!cad::makeFaceBoundaryPatch66(TopoDS_Face{},&retained,&error)&&retained.IsSame(explicitPatch),"S66 null source rejection.");
+        require(!cad::makeFaceBoundaryPatch66(rectangleFixture,nullptr,&error),"S66 null output rejection.");
+        auto mixed=boundary;mixed[0]=BRepBuilderAPI_MakeEdge(gp_Pnt(0,0,10),gp_Pnt(10,0,10)).Edge();
+        require(!cad::makeBoundaryPatch64(mixed,&retained,&error)&&error.contains("nearest")&&retained.IsSame(explicitPatch),"S66 mixed-depth edge diagnostics.");
         std::cout<<"PASS: "<<assertions<<" surface-modeling assertions\n";
         return EXIT_SUCCESS;
     }catch(const std::exception& error){

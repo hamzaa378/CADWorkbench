@@ -454,5 +454,90 @@
     "legacy_removed": 0,
     "native_build": "NOT_RUN",
     "delta_ui": "NOT_RUN"
+  },
+  "s63": {
+    "status": "SOURCE_CANDIDATE_NATIVE_PENDING",
+    "protected": "S51 HF2",
+    "planned_native_build_sprint": 65,
+    "new_portable_assertions_per_compiler": 122815,
+    "total_focused_assertions_per_compiler": 187328,
+    "focused_suites_per_compiler": 3,
+    "compilers": [
+      "GCC",
+      "Clang"
+    ],
+    "new_suite_qt_style_macros": true,
+    "python_passed": 1257,
+    "python_skipped": 3,
+    "independent_kernel_reference_solid_cases": 6,
+    "independent_trimmed_face_cases": 4,
+    "native_ctest_registrations": 130,
+    "portable_registrations": 110,
+    "legacy_removed": 0,
+    "native_build": "NOT_RUN",
+    "delta_ui": "NOT_RUN"
+  },
+  "s64": {
+    "status": "SOURCE_CANDIDATE_NATIVE_PENDING",
+    "protected": "S51 HF2",
+    "planned_native_build_sprint": 65,
+    "new_portable_assertions_per_compiler": 18003,
+    "total_focused_assertions_per_compiler": 254337,
+    "focused_suites_per_compiler": 3,
+    "compilers": [
+      "GCC",
+      "Clang"
+    ],
+    "new_suite_qt_style_macros": true,
+    "python_passed": 1261,
+    "python_skipped": 3,
+    "independent_kernel_reference_cases": 6,
+    "native_ctest_registrations": 130,
+    "portable_registrations": 111,
+    "legacy_removed": 0,
+    "native_build": "NOT_RUN",
+    "delta_ui": "NOT_RUN"
+  },
+  "s65_candidate": {
+    "status": "SOURCE_CANDIDATE",
+    "production_cpp_unchanged_from_s64": true,
+    "native_compilation": "NOT_RUN",
+    "native_ctest_registered": 130,
+    "native_ctest_passed": 0,
+    "ui_candidate_count": 31,
+    "ui_passed": 0,
+    "formal_approved": 0,
+    "python_passed": 1268,
+    "python_skipped": 3,
+    "focused_portable_suites_per_compiler": 6,
+    "focused_assertions_per_compiler": 380857,
+    "compilers": [
+      "GCC",
+      "Clang"
+    ]
+  },
+  "s65_hf1_candidate": {
+    "status": "SOURCE_CANDIDATE",
+    "original_native_passes_reported": 130,
+    "original_ui_passed": 30,
+    "original_ui_blocked": 1,
+    "portable_assertions_per_compiler": 25163,
+    "portable_compilers": [
+      "GCC",
+      "Clang"
+    ],
+    "offline_ui_tests_passed": 15,
+    "native_ctest_registered": 130,
+    "native_ctest_passed": 0,
+    "ui_candidate_count": 31,
+    "ui_passed": 0,
+    "formal_approved": 0,
+    "independent_recorded_fixture_area_mm2": 2400.000000000002
+  },
+  "s65_hf1_compile_fix1": {
+    "status": "SOURCE_PATCH_NATIVE_RESUME_PENDING",
+    "cause": "C2374/C2086 duplicate local in surface_modeling_tests.cpp",
+    "production_cpp_unchanged": true,
+    "native_ctest_passed": 0
   }
 }

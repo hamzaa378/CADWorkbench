@@ -1,0 +1,14 @@
+> Historical preparation specification. For the implemented scoped automation and build, see [Sprint 65 native delta gate](SPRINT65_NATIVE_DELTA_GATE.md).
+
+# Sprint 65 — proposed isolated native gate
+Preserve S51 HF2 source/executable and evidence. S64 is source-only; S65 should produce a fresh separate native build directory and a gate pinned to current manifest/executable. Do not run S51 historical gate against S64. Use existing verified dependency prefix without modifying it, VS18 x64 Release; retain configure/build/discovery/CTest logs, JUnit and exact executable SHA. All 130 native CTests must pass including new subcases; never interpret registrations as passes. Run static preflight before native configure. Build errors should be handled by minimal reviewed patches and explicit failed-build resume authorization, not bypasses.
+
+## New-feature UI delta inventory (specifications, not executable suite)
+Use previous sprint-specific acceptance specifications in docs/SPRINT52_REUSE.md, SPRINT53/54/55 notes, SPRINT60_DELTA_UI.md, SPRINT61_PROFILE_HISTORY.md, SPRINT62_EXTERNAL_COMPONENTS.md, SPRINT63_MECHANICAL_GEOMETRY.md. Cover S52–64 only, not the historical 160 cases. Include distinct cases for external configuration replay, joint ranges, contour, drawing report; model package publish/import/configured extract/insert/version conflict; universal profile solids and all result modes; hollow loft and closed sweep; in-place direct and tracked separate profile edits/dependency rollback; explicit multi-loop correspondence; multi-loop sketches, hole batches, patterns, sheet bends, convex pocket and affected drawings; S62 external revision propagation and stale/overlap refusal; S63 mixed fasteners/flange/pocket. Record exact assertions, source identities, screenshots and saved scenes. Separate process-owned Qt nested dialogs and file pickers must be handled. Do not count planned specifications as executable tests or passes.
+
+### S64 additional scenarios
+- D64-01: Store two absolute-linked tree joints, save/reopen, load stored definition, reject cyclic graph and follower direct drive, review/apply pose, verify coordinates and tracks unchanged, clear/undo/redo. Edit joint inventory and prove stored link retrieval rejects stale inventory. Test nested dialog and file picker.
+- D64-02: select ordered edges of a planar or warped closed boundary, confirm G0 patch, validate body type/area, save/reopen and undo; reject open, duplicate and stale boundaries. Source edges untouched.
+- D64-03: select independent solid; input arbitrary axis and individual rotation/translation rows. Preview two nonoverlapping copies, verify placement/volume, save/reopen, undo/redo; reject positive-volume interference and zero-axis inputs with no mutation.
+
+Native acceptance and all new GUI tests are pending. Formal 60-case parametric/assembly/drawing acceptance remains separate. No legacy commands retired before actual equivalence testing.

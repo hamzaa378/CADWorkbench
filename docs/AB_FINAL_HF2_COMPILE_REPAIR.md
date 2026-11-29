@@ -1,0 +1,5 @@
+# Mega A+B HF2 — native UI compile recovery
+
+Windows evidence 20261129_151942_4ec909: HF1 source manifest 546e714caf4f1e6b4ec47d507bdb3957a3ed3cf6bcf1aff54952ddcc0b300746; configuration PASS; cadcore.lib and articulated_assembly_scene_v170_tests.exe linked; application build failed in MainWindow.cpp at BRep_Tool::Degenerated/Pnt, with cascading QString::arg diagnostic. Native CTests and UI were not run.
+
+HF2 adds direct BRep_Tool and TopoDS_Vertex includes. No algorithms, UI actions, CTest registrations, compiler options or scenario acceptance criteria are altered. Adds include preflight and regression checks. Resume accepts only the known failed Pass 6/HF1 manifests, existing matching source/build CMake cache, failed build state, and absence of application executable. Archives prior verification under a distinct directory. Native MSVC/GUI remain pending. Apply the HF2 recovery ZIP to the exact HF1 source; do not extract the cumulative source over the existing build. Keep S65 native baseline protected.

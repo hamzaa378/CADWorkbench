@@ -1,4 +1,14 @@
 #include "SurfaceModeling.h"
+#include "BoundaryLoop64.h"
+#include <BRepOffsetAPI_MakeFilling.hxx>
+#include <BRep_Tool.hxx>
+#include <BRepAdaptor_Surface.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepTools.hxx>
+#include <QStringList>
+#include <TopExp.hxx>
+#include <TopoDS_Vertex.hxx>
+#include <GeomAbs_Shape.hxx>
 
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFill.hxx>
@@ -58,6 +68,56 @@ bool validSurfaceOnly(const TopoDS_Shape& shape) {
     return (type==TopAbs_FACE||type==TopAbs_SHELL)&&validSurface(shape);
 }
 } // namespace
+
+bool makeBoundaryPatch64(const std::vector<TopoDS_Edge>& edges,TopoDS_Face* result,QString* error){
+    if(!result||edges.size()<3||edges.size()>16)return fail(error,"Select 3–16 boundary edges.");
+    constexpr double tolerance=1e-5;
+    try{
+        std::vector<boundary64::Ends> endpoints;
+        for(size_t i=0;i<edges.size();++i){const auto& edge=edges[i];if(!validEdge(edge))return fail(error,"Invalid patch edge.");for(size_t j=0;j<i;++j)if(edge.IsSame(edges[j]))return fail(error,"Duplicate patch edge.");TopoDS_Vertex a,b;TopExp::Vertices(edge,a,b,true);if(a.IsNull()||b.IsNull())return fail(error,"Missing patch endpoint.");const auto x=BRep_Tool::Pnt(a),y=BRep_Tool::Pnt(b);endpoints.push_back({{x.X(),x.Y(),x.Z()},{y.X(),y.Y(),y.Z()}});}
+        std::vector<size_t> order;
+        if(!boundary64::orderSimpleLoop(endpoints,tolerance,&order)){
+            QStringList details;std::vector<boundary64::EndpointIssue> issues;
+            if(boundary64::endpointIssues(endpoints,tolerance,&issues)){
+                for(const auto& issue:issues){
+                    details<<QStringLiteral("Selection %1 %2: %3 matching endpoints; nearest %4 mm")
+                        .arg(static_cast<qulonglong>(issue.edge+1)).arg(issue.end?QStringLiteral("end"):QStringLiteral("start"))
+                        .arg(static_cast<qulonglong>(issue.matches)).arg(issue.nearest,0,'g',8);
+                }
+                if(details.isEmpty())details<<QStringLiteral("Endpoints pair locally but form disconnected or ambiguous cycles.");
+            }
+            return fail(error,QStringLiteral("Selected edges must form one unambiguous closed loop; check gaps, branches or disconnected edges.\n%1\nFor overlapping projected edges, select the intended face and use Fill selected face boundary.").arg(details.join('\n')));
+        }
+        std::vector<boundary64::Ends> ordered;ordered.reserve(order.size());for(size_t i:order)ordered.push_back(endpoints[i]);
+        std::vector<bool> reversed;if(!boundary64::orient(ordered,tolerance,&reversed))return fail(error,"Cannot orient the selected closed loop.");
+        BRepOffsetAPI_MakeFilling fill;
+        for(size_t i=0;i<order.size();++i){auto edge=edges[order[i]];if(reversed[i])edge.Reverse();fill.Add(edge,GeomAbs_C0,true);}
+        fill.Build();if(!fill.IsDone()||fill.Shape().IsNull()||fill.Shape().ShapeType()!=TopAbs_FACE||!std::isfinite(fill.G0Error())||fill.G0Error()>tolerance||!validSurface(fill.Shape()))return fail(error,"Surface patch failed validity or positional tolerance checks.");
+        *result=TopoDS::Face(fill.Shape());if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(error,QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(error,QString::fromUtf8(e.what()));}
+}
+
+bool makeFaceBoundaryPatch66(const TopoDS_Face& source,TopoDS_Face* result,QString* error){
+    if(!result)return fail(error,"Missing boundary face output.");
+    try{
+        if(!validSurface(source))return fail(error,"Select a valid, nonzero-area source face.");
+        int wires=0;for(TopExp_Explorer it(source,TopAbs_WIRE);it.More();it.Next())++wires;
+        if(wires!=1)return fail(error,"Select a face with one outer loop; inner holes are not silently filled.");
+        const auto wire=BRepTools::OuterWire(source);int count=0;
+        if(!validWire(wire,&count)||!wire.Closed())return fail(error,"The selected face has no valid closed outer wire.");
+        if(BRepAdaptor_Surface(source,true).GetType()==GeomAbs_Plane){
+            BRepBuilderAPI_Copy copy(source,true,false);
+            if(!copy.IsDone()||copy.Shape().IsNull()||copy.Shape().ShapeType()!=TopAbs_FACE||!validSurface(copy.Shape()))
+                return fail(error,"Could not make an independent planar boundary surface.");
+            *result=TopoDS::Face(copy.Shape());if(error)error->clear();return true;
+        }
+        if(count<3||count>16)return fail(error,"Nonplanar face filling requires 3–16 nondegenerate outer edges.");
+        std::vector<TopoDS_Edge> edges;edges.reserve(static_cast<size_t>(count));
+        for(TopExp_Explorer it(wire,TopAbs_EDGE);it.More();it.Next())edges.push_back(TopoDS::Edge(it.Current()));
+        return makeBoundaryPatch64(edges,result,error);
+    }catch(const Standard_Failure& e){return fail(error,QString::fromUtf8(e.what()));}
+     catch(const std::exception& e){return fail(error,QString::fromUtf8(e.what()));}
+}
 
 bool makeRuledSurface(const TopoDS_Edge& firstBoundary,const TopoDS_Edge& secondBoundary,
                       TopoDS_Face* result,QString* error) {

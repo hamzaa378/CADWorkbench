@@ -17,6 +17,7 @@ struct Joint {
     mates::Vec3 axis{0,0,1};
     double initial=0, minimum=0, maximum=0;
     bool driven=true;
+    mates::Vec3 pivot{}; // Rotation pivot in the parent correction frame; zero preserves old semantics.
 };
 struct Solution {
     std::vector<mates::Transform> poses;

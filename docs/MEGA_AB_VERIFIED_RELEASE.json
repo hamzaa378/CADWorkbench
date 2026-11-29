@@ -1,0 +1,474 @@
+{
+  "schema": "cadworkbench-mega-ab-verified-release-v1",
+  "checkpoint": "Mega A+B Final HF2 — HF3 UI Verified",
+  "verified_date": "2026-11-29",
+  "original_source_zip_sha256": "374e5003df8c44f0a33059b4f21ca7594fdc35a67ce2c1d970a6984d5bbabe28",
+  "tested_source_manifest_sha256": "1aa635b4c09d0bbe84b16699bb330fd1d75962c12ea872509607bce665197cc2",
+  "tested_executable_sha256": "1e67340ba52bda834281f5ab62100b3efc46a9aafb0f6aaf55db6b9021535bf8",
+  "native_evidence_zip_sha256": "9a52ee62b3631205167d120bd2b17d63f0ee767ef29f8788e3520b0820eea1be",
+  "original_ui_evidence_zip_sha256": "9ee5892c707d900477f7daaea2cae971b982ede6aa87deb042f3ad029acf4cf0",
+  "retry_ui_evidence_zip_sha256": "8b89ccaa49423d222c2de5ff1a62f30de31c905311f49fb37bc270b75eb196dd",
+  "original_hf3_overlay_zip_sha256": "bc637d4587b8d2e0af8f56aebf75da42deb94256544a766954bea72635c6b1a3",
+  "native_configure": "PASS",
+  "native_build": "PASS",
+  "native_ctests": {
+    "expected": 130,
+    "passed": 130,
+    "failed": 0,
+    "skipped": 0,
+    "names": [
+      "cadcore_assembly_bom_full_scene",
+      "cadcore_assembly_bom_group_keys",
+      "cadcore_assembly_free_occurrence_yaw",
+      "cadcore_assembly_joint_coordinate_guards",
+      "cadcore_assembly_joint_persistence_guards",
+      "cadcore_assembly_joints",
+      "cadcore_assembly_occurrence_pose_copy",
+      "cadcore_assembly_sync_revolute_guard",
+      "cadcore_associative_features_v159",
+      "cadcore_asymmetric_chamfer",
+      "cadcore_body_diagnostics",
+      "cadcore_body_materials",
+      "cadcore_body_schedule_csv",
+      "cadcore_bom_parts_standards",
+      "cadcore_circular_counterbore_pattern",
+      "cadcore_circular_countersink_pattern",
+      "cadcore_circular_hole_pattern",
+      "cadcore_component_occurrence_patterns",
+      "cadcore_custom_axis_circular_pattern",
+      "cadcore_custom_axis_revolve",
+      "cadcore_custom_plane_extrusion",
+      "cadcore_cylindrical_face",
+      "cadcore_density_mass_properties",
+      "cadcore_dependency_sketch_v157",
+      "cadcore_document_audit",
+      "cadcore_document_revision_history",
+      "cadcore_dovetail_groove",
+      "cadcore_edge_length",
+      "cadcore_elliptical_loft",
+      "cadcore_engineering_preliminary_design",
+      "cadcore_face_angle",
+      "cadcore_face_area",
+      "cadcore_feature_upgrade_v158",
+      "cadcore_folded_sheet_metal",
+      "cadcore_form_features",
+      "cadcore_geometry_and_persistence",
+      "cadcore_helical_sweep",
+      "cadcore_iges_exchange",
+      "cadcore_interference",
+      "cadcore_keyhole_slot",
+      "cadcore_linear_counterbore_pattern",
+      "cadcore_linear_countersink_pattern",
+      "cadcore_linear_keyhole_slot_pattern",
+      "cadcore_material_engineering",
+      "cadcore_mesh_repair",
+      "cadcore_minimum_distance",
+      "cadcore_modeling_tools",
+      "cadcore_multi_edge_blends",
+      "cadcore_nonuniform_scale",
+      "cadcore_obj_mesh_import",
+      "cadcore_occurrence_bom_metadata",
+      "cadcore_oriented_extrusion",
+      "cadcore_orthographic_drawing",
+      "cadcore_parametric_blind_hole",
+      "cadcore_parametric_feature_suppression",
+      "cadcore_parametric_foundation",
+      "cadcore_parametric_links",
+      "cadcore_persistent_assemblies",
+      "cadcore_planar_section",
+      "cadcore_rounded_slot",
+      "cadcore_rounded_slot_pattern",
+      "cadcore_selected_edge_v160",
+      "cadcore_sheet_metal_flat_pattern",
+      "cadcore_sketch_solver",
+      "cadcore_step_assembly_import",
+      "cadcore_stl_mesh_import",
+      "cadcore_surface_body_persistence",
+      "cadcore_surface_modeling",
+      "cadcore_surface_summary",
+      "cadcore_sweeps",
+      "cadcore_t_slot_groove",
+      "cadcore_tapered_helix",
+      "cadcore_universal_feature_tree",
+      "cadcore_v163_inertia_math",
+      "cadcore_v163_inertia_scene",
+      "cadcore_v164_cylindrical_inventory",
+      "cadcore_v164_machining_estimates",
+      "cadcore_v164_section_properties",
+      "cadcore_v164_tolerance_stacks",
+      "cadcore_v165_incremental_feature_graph",
+      "cadcore_v166_sparse_dependency_planner",
+      "cadcore_v166_sparse_feature_regeneration",
+      "cadcore_v167_polygon_profile_validation",
+      "cadcore_v167_sketch_polygon_features",
+      "cadcore_v170_advanced_profile_validation",
+      "cadcore_v170_advanced_sketch_geometry",
+      "cadcore_v170_articulated_closed_loop",
+      "cadcore_v170_articulated_scene_transaction",
+      "cadcore_v170_assembly_fit_audit",
+      "cadcore_v170_assembly_fit_policy",
+      "cadcore_v170_assembly_fit_report_snapshot",
+      "cadcore_v170_assembly_mate_document",
+      "cadcore_v170_assembly_mate_solver",
+      "cadcore_v170_associative_sketch_boss",
+      "cadcore_v170_associative_sketch_boss_persistence",
+      "cadcore_v170_associative_sketch_pocket",
+      "cadcore_v170_associative_sketch_pocket_persistence",
+      "cadcore_v170_atomic_batch_edit",
+      "cadcore_v170_atomic_batch_persistence",
+      "cadcore_v170_atomic_batch_preview",
+      "cadcore_v170_closed_loop_rigid_network",
+      "cadcore_v170_closed_loop_scene",
+      "cadcore_v170_curved_face_lineage",
+      "cadcore_v170_face_attached_sketch",
+      "cadcore_v170_face_lineage",
+      "cadcore_v170_guided_engineering_studies",
+      "cadcore_v170_inplace_ordered_stack",
+      "cadcore_v170_inplace_ordered_stack_corruption",
+      "cadcore_v170_inplace_ordered_stack_persistence",
+      "cadcore_v170_inplace_ordered_stack_rollback",
+      "cadcore_v170_inplace_sketch_features",
+      "cadcore_v170_inplace_sketch_persistence",
+      "cadcore_v170_inplace_two_stage",
+      "cadcore_v170_inplace_two_stage_corruption",
+      "cadcore_v170_inplace_two_stage_persistence",
+      "cadcore_v170_interleaved_history",
+      "cadcore_v170_linked_body_edit",
+      "cadcore_v170_linked_body_graph_planner",
+      "cadcore_v170_linked_body_persistence",
+      "cadcore_v170_linked_sketch_chain",
+      "cadcore_v170_linked_sketch_persistence",
+      "cadcore_v170_linked_sketch_retarget",
+      "cadcore_v170_mixed_feature_history",
+      "cadcore_v170_parametric_study",
+      "cadcore_variable_pitch_helix",
+      "cadcore_vector_pattern",
+      "cadcore_vector_rectangular_pattern",
+      "cadcore_vertex_coordinates",
+      "cadcore_vertex_distance",
+      "cadcore_wing_rib"
+    ]
+  },
+  "fixture_files_verified": {
+    "ui_fixtures": 6,
+    "ab_ui_fixtures": 8
+  },
+  "ui": {
+    "expected": 44,
+    "passed": 44,
+    "original_passed": 41,
+    "retry_passed": 3,
+    "results": [
+      {
+        "id": "D52_contour",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 13.349,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D52_configuration",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 17.824,
+        "evidence_run": "HF3 retry"
+      },
+      {
+        "id": "D52_root_limits",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 25.77,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D52_60_drawing",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 52.445,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D53_package_roundtrip",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 40.415,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D54_revision_conflict",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 37.525,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D53_56_profile_recipe",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 38.683,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D54_revolve",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 45.095,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D57_multiloop",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 20.49,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D58_hole_batch",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 46.689,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D58_translation_pattern",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 47.203,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D59_bend_band",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 23.23,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D60_selected_contour",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 23.312,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D61_tracked_profile",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 49.611,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D62_external_revision",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 77.571,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D63_fasteners",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 43.604,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D63_flange",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 43.541,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D63_convex_pocket",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 23.04,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D64_project_motion",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 42.371,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D64_rigid_pattern",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 44.221,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D53_54_library_import",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 28.346,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D55_configured_extract",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 45.478,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D53_loft",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 53.965,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D54_straight_sweep",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 50.808,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D54_join_copy",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 41.0,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D54_intersect_copy",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 40.914,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D55_inplace_cut",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 44.792,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D64_boundary_patch",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 128.627,
+        "evidence_run": "HF3 retry"
+      },
+      {
+        "id": "D55_hollow_loft_recipe",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 40.729,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D55_closed_sweep_recipe",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 48.848,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "D56_two_bore_loft_recipe",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 47.417,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "M66_face_boundary",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 50.777,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "M67_69_tracked_parameters",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 71.803,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "A2_atomic_sketch_batch",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 48.424,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "A2_explicit_profile_rebind",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 54.494,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "A2_multiloop_cancel",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 13.271,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "A3_editable_multiloop_history",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 60.406,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "A4_reviewed_linear_pattern",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 48.396,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "B1_circular_resize",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 66.653,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "B2_tilted_pattern",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 50.123,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "AB77_indexed_boundary",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 46.374,
+        "evidence_run": "HF3 retry"
+      },
+      {
+        "id": "AB77_nested_circular",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 52.39,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "AB77_live_cylinder",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 51.387,
+        "evidence_run": "HF2 original"
+      },
+      {
+        "id": "AB77_linked_clearance",
+        "status": "PASS",
+        "detail": "Explicit scoped delta assertions passed",
+        "elapsed_s": 18.059,
+        "evidence_run": "HF2 original"
+      }
+    ]
+  },
+  "formal_approval": false,
+  "scope": "Scoped engineering acceptance, not full feature parity or industrial qualification. No native rebuild of the publication package."
+}

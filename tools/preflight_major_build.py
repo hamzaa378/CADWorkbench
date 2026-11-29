@@ -35,8 +35,19 @@ def check_native_direct_includes(root: Path) -> list[str]:
     return missing
 
 
+def check_ui_direct_includes(root: Path) -> list[str]:
+    path = root / 'src/ui/MainWindow.cpp'
+    if not path.is_file():
+        return ['Missing MainWindow.cpp for native direct-include check']
+    code = path.read_text(encoding='utf-8')
+    includes = set(re.findall(r'(?m)^\s*#\s*include\s*<([^>]+)>', code))
+    required = {'BRep_Tool::': 'BRep_Tool.hxx', 'TopoDS_Vertex': 'TopoDS_Vertex.hxx'}
+    return [f'MSVC direct-include risk: {symbol} requires <{header}> in MainWindow.cpp'
+            for symbol, header in required.items() if symbol in code and header not in includes]
+
+
 def check(root: Path) -> list[str]:
-    errors=check_native_direct_includes(root)
+    errors=check_native_direct_includes(root)+check_ui_direct_includes(root)
     drill = root/'src/core/DrillPath48.h'
     if not drill.is_file():
         errors.append('Missing drilling planner header')
@@ -85,6 +96,10 @@ def check(root: Path) -> list[str]:
     ctest = (root/'CMakeLists.txt').read_text(encoding='utf-8') if (root/'CMakeLists.txt').is_file() else ''
     if not re.search(r'target_compile_options\(CADWorkbench\s+PRIVATE[^)]*/bigobj',ctest):
         errors.append('MSVC C1128 risk: CADWorkbench target needs /bigobj for MainWindow.cpp')
+    if not re.search(r'target_compile_options\(cadcore\s+PRIVATE[^)]*/bigobj',ctest):
+        errors.append('MSVC C1128 risk: cadcore target needs /bigobj for SceneDocument.cpp')
+    if 'bool transformSubassemblyMember76(' in motion or 'bool SceneDocument::transformSubassemblyMember76(' not in motion:
+        errors.append('MSVC C3861 risk: subassembly transform must be a SceneDocument member to call private validShape')
     tree = (root/'src/core/ShapeFeatureTree.cpp').read_text(encoding='utf-8') if (root/'src/core/ShapeFeatureTree.cpp').is_file() else ''
     # Selected-edge groups have a separate per-member machining size. A size
     # is never a geometric anchor key; this caught CTest #45 in Sprint 2.

@@ -1,0 +1,10 @@
+CADWorkbench Mega A+B HF3 — external UI retry only
+
+Native candidate remains HF2 (manifest 1aa635b4c09d0bbe84b16699bb330fd1d75962c12ea872509607bce665197cc2; executable 1e67340ba52bda834281f5ab62100b3efc46a9aafb0f6aaf55db6b9021535bf8).
+The uploaded HF2 UI evidence has 41 PASS, 3 BLOCKED. Its embedded native receipt records all 130 CTests PASS, but the separately uploaded native ZIP was the previous HF1 failed run. Preserve and upload the successful native ZIP as well.
+
+Do NOT edit the HF2 source, gate, executable, fixtures or original UI evidence. This overlay imports the existing manifest-verified runner and performs three focused cases only. No C++ or native rebuild. Original case checks retained; D64 uses only real viewport selection and the original boundary command, with seven bounded coordinate plans. It does not switch to the indexed/face workflow. After a rejected selection the saved source must remain unchanged. D52 first save uses the real Save shortcut, with a single guarded menu fallback if no modal appears. Indexed boundary uses the exact surface label. All changes require a live Windows retry; no PASS is assumed.
+
+Use a fresh PowerShell, unlocked interactive desktop, no running CADWorkbench and the same display configuration. Run test_hf3.py then retry_hf3.py --source <original HF2 source> --gate <original successful build>/verification/gate.json --output <new external path> --allow-active-desktop. The runner verifies all original source hashes, native JUnit, discovery and fixture hashes and executable identity. It archives results even for ordinary scenario blockers. merge_hf3.py --baseline <original 41/44 evidence ZIP> --retry <new focused evidence ZIP> --output <new merged JSON> validates provenance and combines results; nonpassing stays nonpassing. No source or native receipt modification. Scope: 44 candidate UI cases, not full feature parity or industrial approval.
+
+Offline checks: seven overlay tests, 23 inherited focused tests, exact HF2 source verification and actual baseline evidence report reader passed in Linux. No live Windows UI execution performed here.

@@ -1,0 +1,67 @@
+{
+  "status": "SOURCE_CANDIDATE_NOT_NATIVE_VERIFIED",
+  "baseline_zip_sha256": "cc2c0c4d41c15cf6b13929c8a570a16658028deb3fb3083fd937f00a845b6795",
+  "python": {
+    "discovered": 1295,
+    "passed": 1292,
+    "failed": 0,
+    "skipped": 3,
+    "note": "Final regression result recorded after package rerun."
+  },
+  "portable_gcc": {
+    "executed": 118,
+    "passed": 118,
+    "failed": 0,
+    "skipped": 0
+  },
+  "focused_clang": {
+    "executed": 1,
+    "passed": 1,
+    "assertions": 10002
+  },
+  "new_portable_gcc_assertions": 10002,
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 762,
+    "lines_scanned": 115633,
+    "cpp_files": 258,
+    "python_files": 291,
+    "powershell_files": 9,
+    "portable_regressions": 118,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16026,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_windows": "NOT_RUN",
+  "native_ui": "NOT_RUN",
+  "native_ctest_registrations": 130,
+  "modified_predecessor_paths": [
+    "README.md",
+    "VERIFY_SOURCE.py",
+    "src/core/IndustrialLinearStage36.cpp",
+    "src/core/MotionProject64.h",
+    "src/core/RobotPoseScene39.cpp",
+    "src/core/SceneDocument.cpp",
+    "src/core/SceneDocument.h",
+    "src/ui/MainWindow.cpp",
+    "tests/articulated_assembly_scene_v170_tests.cpp",
+    "tools/run_portable_regressions.py"
+  ],
+  "added_paths": [
+    "BUILD_MEGA_B_PASS3_NATIVE.ps1",
+    "docs/MEGA_B_PASS3.md",
+    "docs/MEGA_B_PASS3_RESULTS.json",
+    "docs/mega_b_pass2_baseline/SHA256SUMS.txt",
+    "src/core/GeometryWitness74.h",
+    "src/core/RobotTrajectory74.h",
+    "src/core/SubassemblyPattern74.h",
+    "tests/geometry_witness74_portable_tests.cpp"
+  ],
+  "removed_predecessor_paths": [],
+  "acceptance": "No 90% claim; bounded source implementation with native and functional gaps."
+}

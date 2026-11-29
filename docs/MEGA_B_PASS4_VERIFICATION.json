@@ -1,0 +1,66 @@
+{
+  "predecessor_zip_sha256": "fc5ad6bc48bb644d9defa89d60ce9625d0349b5c409bf5c45b8e883f9ee9fb57",
+  "python": {
+    "discovered": 1298,
+    "passed": 1295,
+    "failed": 0,
+    "skipped": 3,
+    "exit": 0
+  },
+  "gcc_full": {
+    "passed": 119,
+    "failed": 0,
+    "exit": 0
+  },
+  "focused_clang": {
+    "passed": 1,
+    "assertions": 10029
+  },
+  "focused_gcc": {
+    "passed": 1,
+    "assertions": 10029,
+    "included_in_full_suite": true
+  },
+  "static_source_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 765,
+    "lines_scanned": 115903,
+    "cpp_files": 259,
+    "python_files": 292,
+    "powershell_files": 9,
+    "portable_regressions": 119,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16152,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_registrations": 130,
+  "native_windows_tests": "NOT_RUN",
+  "native_ui_tests": "NOT_RUN",
+  "modified_predecessor_files": [
+    "CMakeLists.txt",
+    "README.md",
+    "VERIFY_SOURCE.py",
+    "src/core/IndustrialLinearStage36.cpp",
+    "src/core/SceneDocument.cpp",
+    "src/core/SceneDocument.h",
+    "src/ui/MainWindow.cpp",
+    "tests/articulated_assembly_scene_v170_tests.cpp",
+    "tools/run_portable_regressions.py"
+  ],
+  "added_files": [
+    "BUILD_MEGA_B_PASS4_NATIVE.ps1",
+    "docs/MEGA_B_PASS4.md",
+    "docs/mega_b_pass3_baseline/SHA256SUMS.txt",
+    "src/core/JointReassociation75.h",
+    "tests/joint_reassociation75_portable_tests.cpp",
+    "tests/test_mega_b_pass4.py",
+    "docs/MEGA_B_PASS4_VERIFICATION.json"
+  ],
+  "removed_files": [],
+  "qualification": "The negative-control diagnostic lines in Python output belong to regression fixtures; unittest aggregate exited zero. Native Qt/OCCT integration is not compiled or exercised by these portable results."
+}

@@ -1,0 +1,32 @@
+{
+  "status": "SOURCE_CANDIDATE_NOT_NATIVE_VERIFIED",
+  "predecessor_zip_sha256": "783b5b9b5b70e88dad65f306db446d425012ef8defb47ed343133daacac6d357",
+  "python": {
+    "discovered": 1293,
+    "passed": 1290,
+    "failed": 0,
+    "skipped": 3
+  },
+  "gcc_portable": {
+    "passed": 114,
+    "failed": 0,
+    "skipped": 0,
+    "note": "113 inherited plus new focused test"
+  },
+  "clang_portable": {
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0,
+    "note": "focused tests only"
+  },
+  "new_portable_assertions_per_compiler": 10020,
+  "static_source_files_scanned": 748,
+  "static_problems": 0,
+  "native_ctest_registrations": 130,
+  "native_ctest_execution": "NOT_RUN",
+  "native_ui_scenarios": 6,
+  "native_ui_execution": "NOT_RUN",
+  "independent_OCP_geometry_oracle": "PASS (included in Python results)",
+  "original_boundary_UI_blocker": "OPEN",
+  "maturity_percentage": "UNMEASURED"
+}

@@ -1,0 +1,53 @@
+[
+  {
+    "case": "planar_quad",
+    "area_mm2": 79.99999999999967,
+    "g0_error_mm": 1.4432899359633929e-15,
+    "status": "PASS"
+  },
+  {
+    "case": "warped_quad",
+    "area_mm2": 81.35056637284347,
+    "g0_error_mm": 5.200689976658477e-07,
+    "status": "PASS"
+  },
+  {
+    "case": "triangle",
+    "area_mm2": 40.0000000000001,
+    "g0_error_mm": 3.595820250601821e-15,
+    "status": "PASS"
+  },
+  {
+    "case": "rigid_placement",
+    "angle": 30,
+    "offset": [
+      30,
+      0,
+      0
+    ],
+    "overlap_mm3": 0.0,
+    "status": "PASS"
+  },
+  {
+    "case": "rigid_placement",
+    "angle": -60,
+    "offset": [
+      0,
+      30,
+      0
+    ],
+    "overlap_mm3": 0.0,
+    "status": "PASS"
+  },
+  {
+    "case": "rigid_placement",
+    "angle": 0,
+    "offset": [
+      1,
+      0,
+      0
+    ],
+    "overlap_mm3": 99.99999999999997,
+    "status": "PASS"
+  }
+]

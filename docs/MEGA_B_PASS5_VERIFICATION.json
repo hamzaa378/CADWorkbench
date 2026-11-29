@@ -1,0 +1,70 @@
+{
+  "status": "PORTABLE_VERIFIED_NATIVE_PENDING",
+  "predecessor_sha256": "b4c3582ba11e4e7bf795925a2c4c0899b6d9986c26d00a2052038e39b2363436",
+  "gcc_full": {
+    "passed": 121,
+    "failed": 0,
+    "skipped": 0
+  },
+  "clang_focused": {
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0
+  },
+  "gcc_focused_rerun": {
+    "passed": 2,
+    "failed": 0,
+    "skipped": 0
+  },
+  "new_focused_assertions_per_compiler": 15748,
+  "existing_articulated_solver_checks_per_compiler": 41,
+  "python": {
+    "discovered": 1298,
+    "passed": 1295,
+    "failed": 0,
+    "skipped": 3
+  },
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 770,
+    "lines_scanned": 116289,
+    "cpp_files": 260,
+    "python_files": 292,
+    "powershell_files": 9,
+    "portable_regressions": 121,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16284,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_windows": "NOT_RUN",
+  "native_ui": "NOT_RUN",
+  "modified_predecessor_files": [
+    "VERIFY_SOURCE.py",
+    "src/core/ArticulatedAssemblyNetwork.cpp",
+    "src/core/ArticulatedAssemblyNetwork.h",
+    "src/core/IndustrialLinearStage36.cpp",
+    "src/core/SceneDocument.cpp",
+    "src/core/SceneDocument.h",
+    "src/core/SubassemblyPattern74.h",
+    "src/ui/MainWindow.cpp",
+    "tests/articulated_assembly_scene_v170_tests.cpp",
+    "tools/run_portable_regressions.py"
+  ],
+  "new_files": [
+    "BUILD_MEGA_B_PASS5_NATIVE.ps1",
+    "docs/MEGA_B_PASS5.md",
+    "docs/mega_b_pass4_baseline/SHA256SUMS.txt",
+    "src/core/ArticulatedPivot76.h",
+    "src/core/RigidTreeMotionBound76.h",
+    "src/core/SubassemblyLayout76.h",
+    "src/core/TranslationMotionBound76.h",
+    "tests/assembly_gap_closure76_portable_tests.cpp",
+    "docs/MEGA_B_PASS5_VERIFICATION.json"
+  ],
+  "removed_predecessor_files": []
+}

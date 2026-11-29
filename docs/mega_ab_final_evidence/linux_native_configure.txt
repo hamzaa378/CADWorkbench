@@ -1,0 +1,12 @@
+-- The CXX compiler identification is GNU 14.2.0
+-- Detecting CXX compiler ABI info
+-- Detecting CXX compiler ABI info - done
+-- Check for working CXX compiler: /usr/bin/c++ - skipped
+-- Detecting CXX compile features
+-- Detecting CXX compile features - done
+CMake Error at CMakeLists.txt:10 (message):
+  CADWorkbench targets Windows (Win32 HWND).  Build on Windows 10/11 with
+  MSVC.
+
+
+-- Configuring incomplete, errors occurred!

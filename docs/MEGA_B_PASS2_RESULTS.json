@@ -1,0 +1,64 @@
+{
+  "predecessor_zip_sha256": "45b440d5391970942454951431783dda47827e4f77859ec9403f432c2c8e5c63",
+  "python": {
+    "discovered": 1295,
+    "passed": 1292,
+    "failed": 0,
+    "skipped": 3
+  },
+  "gcc_full": {
+    "passed": 117,
+    "failed": 0,
+    "skipped": 0
+  },
+  "gcc_focused": {
+    "passed": 1,
+    "assertions": 16511
+  },
+  "clang_focused": {
+    "passed": 1,
+    "assertions": 16511
+  },
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 758,
+    "lines_scanned": 115172,
+    "cpp_files": 257,
+    "python_files": 291,
+    "powershell_files": 9,
+    "portable_regressions": 117,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 15895,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_windows": "NOT_RUN",
+  "native_ui": "NOT_RUN",
+  "candidate_ui_cases": 9,
+  "modified_predecessor_files": [
+    "README.md",
+    "VERIFY_SOURCE.py",
+    "src/core/ComponentPattern71.h",
+    "src/core/IndustrialLinearStage36.cpp",
+    "src/core/PatternLayout72.h",
+    "src/core/SceneDocument.cpp",
+    "src/core/SceneDocument.h",
+    "src/ui/MainWindow.cpp",
+    "tests/articulated_assembly_scene_v170_tests.cpp",
+    "tools/run_portable_regressions.py"
+  ],
+  "added_files": [
+    "BUILD_MEGA_B_PASS2_NATIVE.ps1",
+    "docs/mega_b_pass1_baseline/SHA256SUMS.txt",
+    "docs/MEGA_B_PASS2.md",
+    "docs/MEGA_B_PASS2_RESULTS.json",
+    "tests/arbitrary_axis_pattern73_portable_tests.cpp",
+    "tests/test_mega_b_pass2.py",
+    "tools/s65_delta_ui/run_mega_b_pass2.py"
+  ],
+  "removed_files": []
+}

@@ -115,6 +115,26 @@ int main(){
     check(safe.intervals.front().speedBoundAvailable&&safe.intervals.front().provenAboveMargin);
     check(std::abs(safe.intervals.front().clearanceLowerBoundMm-7.0)<1e-12);
     check(!safe.intervals.front().sampledOverlap&&!safe.intervals.front().refinementNeeded);
+    // Unequal endpoint gaps: both cones prove a stronger lower bound than
+    // min(endpoint)-speed*width/2. Check the exact lower cone intersection.
+    Settings asymmetric=proven;asymmetric.provenRelativeSpeedBoundMmPerSecond=4;
+    asymmetric.safetyClearanceMm=2.9;
+    Result stronger;
+    check(scanAdaptive({0,1},asymmetric,[](double t,Observation* o,std::string*){
+        o->clearanceMm=std::max(3.-4*t,7.-4*(1-t));return true;
+    },&stronger,&error));
+    check(stronger.clearanceBoundSatisfied&&stronger.observations.size()==2);
+    check(std::abs(stronger.conservativeClearanceLowerBoundMm-3.)<1e-12);
+    // Endpoints look distant, but an independent speed bound puts the
+    // interval below the margin. Refine to the fine step, not coarse step.
+    Settings uncertainty=settings;uncertainty.maximumSamples=256;uncertainty.coarseStepSeconds=1;
+    uncertainty.fineStepSeconds=.0625;uncertainty.provenRelativeSpeedBoundMmPerSecond=16;
+    uncertainty.safetyClearanceMm=1;
+    Result uncertain;
+    check(scanAdaptive({0,1},uncertainty,[](double t,Observation* o,std::string*){
+        o->clearanceMm=std::abs(t-.375)*16;return true;
+    },&uncertain,&error));
+    check(!uncertain.clearanceBoundSatisfied&&std::any_of(uncertain.observations.begin(),uncertain.observations.end(),[](const auto& o){return o.timeSeconds==.375&&o.clearanceMm==0;}));
     // A fine-step sampling threshold is not a proof: the dip at t=0.5
     // requires refinement and must NOT be classified safe.
     Settings approach=settings;

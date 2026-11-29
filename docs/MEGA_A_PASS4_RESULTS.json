@@ -1,0 +1,45 @@
+{
+  "baseline_archive_sha256": "4dd8a41642d975850427d81e6986ccbd9737a528ffa8d19efde371f642e3f04c",
+  "portable_gcc_suite": {
+    "executables_passed": 115,
+    "failed": 0,
+    "note": "full run before final addition to focused gear/anchor test; all other portable code unchanged"
+  },
+  "final_focused_gcc": {
+    "passed": 1,
+    "assertions": 14014
+  },
+  "final_focused_clang": {
+    "passed": 1,
+    "assertions": 14014
+  },
+  "python": {
+    "discovered": 1293,
+    "passed": 1290,
+    "failed": 0,
+    "skipped": 3
+  },
+  "static": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 752,
+    "lines_scanned": 114855,
+    "cpp_files": 255,
+    "python_files": 288,
+    "powershell_files": 9,
+    "portable_regressions": 115,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 15881,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_ctest_registrations": 130,
+  "native_build": "NOT_RUN",
+  "native_ctests": "NOT_RUN",
+  "native_ui": "NOT_RUN",
+  "candidate_ui_scenarios": 7,
+  "native_original_boundary_blocker": "OPEN"
+}

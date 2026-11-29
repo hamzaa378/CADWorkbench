@@ -14,6 +14,18 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCES=(
+    "assembly_gap_closure76_portable_tests.cpp",
+    "articulated_assembly_v170_tests.cpp",
+    "joint_reassociation75_portable_tests.cpp",
+    "geometry_witness74_portable_tests.cpp",
+    "arbitrary_axis_pattern73_portable_tests.cpp",
+    "assembly_pattern72_portable_tests.cpp",
+    "cylinder_joint_anchor71_portable_tests.cpp",
+    "multi_loop_history70_portable_tests.cpp",
+    "multi_loop_review69_portable_tests.cpp",
+    "engineering66_69_portable_tests.cpp",
+    "integration64_portable_tests.cpp",
+    "mechanical_geometry63_portable_tests.cpp",
     "component_revision62_portable_tests.cpp",
     "profile_dependencies61_portable_tests.cpp",
     "planar_engineering60_portable_tests.cpp",
@@ -200,11 +212,13 @@ def main():
                         "shop_tolerance_allocation_portable_tests.cpp",
                         "thermal_assembly_fit_portable_tests.cpp"):
                 extra=[str(ROOT/"src/core/WorkshopEngineering.cpp")]
-            if name=="rigid_motion_speed_bound_portable_tests.cpp":
+            if name in ("rigid_motion_speed_bound_portable_tests.cpp", "joint_reassociation75_portable_tests.cpp"):
                 extra=[str(ROOT/"src/core/AdaptiveMotionScan.cpp")]
             if name=="plane_offset_mate_portable_tests.cpp":
                 extra=[str(ROOT/"src/core/AssemblyMateSolver.cpp"),
                        str(ROOT/"src/core/AssemblyConstraintNetwork.cpp")]
+            if name in ("assembly_gap_closure76_portable_tests.cpp", "articulated_assembly_v170_tests.cpp"):
+                extra=[str(ROOT/"src/core"/x) for x in ("ArticulatedAssemblyNetwork.cpp", "AssemblyConstraintNetwork.cpp", "AssemblyMateSolver.cpp", "AdaptiveMotionScan.cpp")]
             command=[compiler,"-std=c++20","-O1","-I",str(ROOT/"src"),str(source),*extra,"-o",str(executable)]
             build=subprocess.run(command,text=True,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
             if build.returncode:

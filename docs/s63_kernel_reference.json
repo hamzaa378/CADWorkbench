@@ -1,0 +1,71 @@
+{
+  "basis": "Independent Python OCP reference; not compiled application",
+  "cases": [
+    {
+      "name": "simple",
+      "volume": 28737.168146928205,
+      "expected": 28737.168146928205,
+      "solids": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "counterbore",
+      "volume": 28661.769923242053,
+      "expected": 28661.76992324205,
+      "solids": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "countersink",
+      "volume": 28703.657825289913,
+      "expected": 28703.657825289913,
+      "solids": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "edge flange 30 deg",
+      "volume": 4586.393797973718,
+      "expected": 4586.393797973719,
+      "solids": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "edge flange 60 deg",
+      "volume": 4672.787595947437,
+      "expected": 4672.787595947439,
+      "solids": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "edge flange 90 deg",
+      "volume": 4759.181393921159,
+      "expected": 4759.181393921158,
+      "solids": 1,
+      "result": "PASS"
+    },
+    {
+      "name": "annular face entry x=0",
+      "accepted": false,
+      "minimum_boundary_distance": 5.0,
+      "result": "PASS"
+    },
+    {
+      "name": "annular face entry x=6",
+      "accepted": false,
+      "minimum_boundary_distance": 1.0,
+      "result": "PASS"
+    },
+    {
+      "name": "annular face entry x=12",
+      "accepted": true,
+      "minimum_boundary_distance": 7.0,
+      "result": "PASS"
+    },
+    {
+      "name": "annular face entry x=24",
+      "accepted": false,
+      "minimum_boundary_distance": 1.0,
+      "result": "PASS"
+    }
+  ]
+}

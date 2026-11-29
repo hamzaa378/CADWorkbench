@@ -1,5 +1,7 @@
+#include "core/ReviewedSketchBatch.h"
 #include <QDirIterator>
 #include "MainWindow.h"
+#include "core/ComponentPattern71.h"
 #include "core/RobotArmLayout34.h"
 #include "core/IndustrialShaftLayout35.h"
 #include "core/IndustrialLinearStage36.h"
@@ -55,6 +57,8 @@
 
 #include <BRepBuilderAPI_MakePolygon.hxx>
 #include <BRepGProp.hxx>
+#include <BRep_Tool.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepTools.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -95,6 +99,7 @@
 #include "core/ProfileRecipe60.h"
 #include "core/ProfileFeature61.h"
 #include "core/PlanarEngineering60.h"
+#include "core/MechanicalGeometry63.h"
 #include <TopoDS_Wire.hxx>
 #include <Standard_Failure.hxx>
 #include <QFileDialog>
@@ -938,6 +943,7 @@ void MainWindow::buildUi() {
     edit->addAction("Edit linked sketch source, depth and offset...",this,&MainWindow::editLinkedSketchExtrusion);
     edit->addAction("Add/edit in-place external sketch boss or pocket...",this,&MainWindow::editInPlaceSketchFeature);
     edit->addAction("Edit selected sketch on canvas...",this,&MainWindow::editInteractiveSketch);
+    edit->addAction("Review selected sketch batch...",this,&MainWindow::editSketchBatch69)->setObjectName("A2SketchBatchAction");
     auto* generalTreeAction=edit->addAction("General feature tree for any body...",this,&MainWindow::editGeneralFeatureTree);
     edit->addAction("Batch finishing of selected bodies (atomic fillet/chamfer)...",this,[this]{
         const QStringList ids=selectedIds();
@@ -1023,6 +1029,107 @@ void MainWindow::buildUi() {
     robot38->setObjectName("S38RobotCreateAction");
     auto* robotRevise38=assemblyMenu->addAction("Revise industrial robot dimensions...",this,&MainWindow::reviseIndustrialRobot38);
     robotRevise38->setObjectName("S38RobotReviseAction");
+    assemblyMenu->addAction("Review batch live mate endpoint replacements...",this,[this]{
+        const auto joints=document_.liveArticulatedJointDefinitions();if(joints.isEmpty()){reportError("Live reassociation","Open a saved articulated network first.");return;}
+        const auto serial=document_.documentRevisionSerial();QStringList names,ids;for(const auto& p:document_.parts()){names<<QString("%1 [%2]").arg(p.name,p.id);ids<<p.id;}
+        bool ok=false;const int count=QInputDialog::getInt(this,"Live reassociation","Number of joints to replace",1,1,std::min(32,int(joints.size())),1,&ok);if(!ok)return;
+        QStringList labels;for(int j=0;j<joints.size();++j)labels<<QString("%1: %2 -> %3").arg(j+1).arg(joints[j].parentBodyId,joints[j].childBodyId);
+        QMap<int,QPair<QString,QString>> edits;for(int i=0;i<count;++i){const auto choice=QInputDialog::getItem(this,"Live reassociation","Choose existing joint",labels,0,false,&ok);if(!ok)return;const int j=labels.indexOf(choice);if(j<0||edits.contains(j)){reportError("Live reassociation","Duplicate joint selection.");return;}
+            const auto a=QInputDialog::getItem(this,"Live reassociation","New parent occurrence",names,0,false,&ok);if(!ok)return;const auto b=QInputDialog::getItem(this,"Live reassociation","New child occurrence",names,0,false,&ok);if(!ok)return;edits.insert(j,qMakePair(ids.value(names.indexOf(a)),ids.value(names.indexOf(b))));}
+        const double clearance=QInputDialog::getDouble(this,"Live reassociation","Required nominal clearance (mm)",0,0,1000000,4,&ok);if(!ok)return;
+        QString report,issue;if(!document_.reviewLiveMateReassociation74(edits,clearance,serial,false,&report,&issue)){reportError("Live reassociation",issue);return;}
+        if(QMessageBox::question(this,"Confirm live reassociation",report,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if(!document_.reviewLiveMateReassociation74(edits,clearance,serial,true,&report,&issue)){reportError("Live reassociation",issue);return;}refresh(true);
+    });
+    assemblyMenu->addAction("Review geometry-bound live cylinder joints...",this,[this]{
+        const auto joints=document_.liveArticulatedJointDefinitions();if(joints.isEmpty()){reportError("Live cylinder binding","Open a saved articulated mechanism first.");return;}
+        const auto serial=document_.documentRevisionSerial();QStringList choices;
+        auto faces=[&](const QString& id){QStringList indices;const auto* p=document_.find(id);if(!p)return QString();int n=0;for(TopExp_Explorer f(p->shape,TopAbs_FACE);f.More();f.Next()){if(++n>4096)break;BRepAdaptor_Surface s(TopoDS::Face(f.Current()),true);if(s.GetType()==GeomAbs_Cylinder)indices<<QString("%1 (R=%2)").arg(n).arg(s.Cylinder().Radius(),0,'g',8);}return p->name+": "+indices.join(", ");};
+        for(int i=0;i<joints.size();++i){const auto& j=joints[i];if(!j.driven||j.kind==cad::articulated::JointKind::Fixed)continue;choices<<QString("Joint %1 | parent %2 | child %3").arg(i+1).arg(faces(j.parentBodyId),faces(j.childBodyId));}
+        if(choices.isEmpty()){reportError("Live cylinder binding","No driven revolute or prismatic joints.");return;}
+        bool ok=false;const auto text=QInputDialog::getMultiLineText(this,"Geometry-bound live cylinder joints",QString("One row per joint: joint number,parent face index,child face index. Use 0 for automatic same-axis repair of an existing saved witness. Current candidates:\n")+choices.join('\n'),QString(),&ok);if(!ok)return;
+        QMap<int,QPair<cad::FaceReference,cad::FaceReference>> edits;
+        for(const auto& row:text.split('\n',Qt::SkipEmptyParts)){const auto fields=row.split(',');bool a=false,b=false,c=false;if(fields.size()!=3){reportError("Live cylinder binding","Expected three integer fields per row.");return;}const int j=fields[0].trimmed().toInt(&a)-1,pf=fields[1].trimmed().toInt(&b),cf=fields[2].trimmed().toInt(&c);if(!a||!b||!c||j<0||j>=joints.size()||pf<0||cf<0||edits.contains(j)){reportError("Live cylinder binding","Invalid or repeated joint/face number.");return;}
+            const auto* parent=document_.find(joints[j].parentBodyId);const auto* child=document_.find(joints[j].childBodyId);if(!parent||!child)return;edits.insert(j,qMakePair(cad::FaceReference{parent->id,parent->geometryToken,pf},cad::FaceReference{child->id,child->geometryToken,cf}));}
+        const double clearance=QInputDialog::getDouble(this,"Live cylinder binding","Required nominal clearance (mm)",0,0,1000000,4,&ok);if(!ok)return;
+        QString report,issue;if(!document_.reviewLiveCylinderReassociation76(edits,clearance,serial,false,&report,&issue)){reportError("Live cylinder binding",issue);return;}
+        if(QMessageBox::question(this,"Confirm geometry-bound joints",report,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if(!document_.reviewLiveCylinderReassociation76(edits,clearance,serial,true,&report,&issue)){reportError("Live cylinder binding",issue);return;}refresh(true);
+    });
+    assemblyMenu->addAction("Review batch live rigid mate face replacements...",this,[this]{
+        const auto links=document_.liveRigidMateDefinitions();if(links.isEmpty()){reportError("Rigid mate faces","Open a saved rigid mate graph first.");return;}
+        const auto serial=document_.documentRevisionSerial();QStringList choices;
+        auto faces=[&](const QString& id,bool plane){QStringList result;const auto* p=document_.find(id);if(!p)return QString();int n=0;for(TopExp_Explorer f(p->shape,TopAbs_FACE);f.More();f.Next()){if(++n>4096)break;BRepAdaptor_Surface s(TopoDS::Face(f.Current()),true);if(plane?s.GetType()==GeomAbs_Plane:s.GetType()==GeomAbs_Cylinder)result<<QString::number(n);}return p->name+": "+result.join(", ");};
+        for(int i=0;i<links.size();++i)for(size_t j=0;j<links[i].constraints.size();++j){const auto kind=links[i].constraints[j].kind;if(kind==cad::mates::Kind::Point)continue;const bool plane=kind==cad::mates::Kind::CoincidentPlane;choices<<QString("%1,%2 (%3) | parent %4 | child %5").arg(i+1).arg(static_cast<qulonglong>(j+1)).arg(plane?QStringLiteral("plane"):QStringLiteral("axis")).arg(faces(links[i].parentBodyId,plane),faces(links[i].childBodyId,plane));}
+        if(choices.isEmpty()){reportError("Rigid mate faces","No plane or coaxial observations.");return;}
+        bool ok=false;const auto text=QInputDialog::getMultiLineText(this,"Rigid mate face replacements",QString("One row per observation: link, constraint, parent face, child face (1-based). Current candidates:\n")+choices.join('\n'),QString(),&ok);if(!ok)return;
+        QVector<cad::SceneDocument::RigidFaceEdit76> edits;
+        for(const auto& row:text.split('\n',Qt::SkipEmptyParts)){const auto fields=row.split(',');if(fields.size()!=4){reportError("Rigid mate faces","Expected four integer fields.");return;}int values[4];for(int i=0;i<4;++i){bool valid=false;values[i]=fields[i].trimmed().toInt(&valid);if(!valid||values[i]<1){reportError("Rigid mate faces","Invalid face or constraint number.");return;}}const int l=values[0]-1;if(l>=links.size()||size_t(values[1])>links[l].constraints.size()){reportError("Rigid mate faces","Invalid connection or constraint.");return;}
+            const auto* parent=document_.find(links[l].parentBodyId);const auto* child=document_.find(links[l].childBodyId);if(!parent||!child)return;edits.append(cad::SceneDocument::RigidFaceEdit76{l,values[1]-1,{parent->id,parent->geometryToken,values[2]},{child->id,child->geometryToken,values[3]}});}
+        const double clearance=QInputDialog::getDouble(this,"Rigid mate faces","Required nominal clearance (mm)",0,0,1000000,4,&ok);if(!ok)return;
+        QString report,issue;if(!document_.reviewLiveRigidFaceReassociation76(edits,clearance,serial,false,&report,&issue)){reportError("Rigid mate faces",issue);return;}
+        if(QMessageBox::question(this,"Confirm rigid face replacements",report,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if(!document_.reviewLiveRigidFaceReassociation76(edits,clearance,serial,true,&report,&issue)){reportError("Rigid mate faces",issue);return;}refresh(true);
+    });
+    assemblyMenu->addAction("Detach reviewed rigid subassembly pattern...",this,[this]{
+        const auto ids=selectedIds();if(ids.size()!=1){reportError("Detach pattern","Select a pattern source root or copy.");return;}
+        const auto serial=document_.documentRevisionSerial();if(QMessageBox::question(this,"Detach reviewed pattern","Remove the source association from every generated copy? Solids and fixed joints remain.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        QString issue;if(!document_.detachRigidSubassemblyPattern74(ids.first(),serial,&issue)){reportError("Detach pattern",issue);return;}refresh(true);
+    });
+    assemblyMenu->addAction("Create / refresh reviewed rigid subassembly pattern...",this,[this]{
+        const auto ids=selectedIds();if(ids.size()!=1){reportError("Subassembly pattern","Select one member of a local rigid tree or generated copy.");return;}
+        const auto serial=document_.documentRevisionSerial();bool ok=false;
+        const int count=QInputDialog::getInt(this,"Subassembly pattern","Total instances (including source; resize retains surviving IDs)",3,2,8,1,&ok);if(!ok)return;
+        const auto input=QInputDialog::getText(this,"Subassembly pattern","Linear: step X,Y,Z (mm); circular: centre X,Y,Z, angle (deg), axis X,Y,Z",QLineEdit::Normal,"100,0,0",&ok);if(!ok)return;
+        QVector<double> step;for(const auto& field:input.split(',')){bool parsed=false;const auto v=field.trimmed().toDouble(&parsed);if(!parsed){reportError("Subassembly pattern","Invalid spacing.");return;}step<<v;}
+        QString report,issue;if(!document_.reviewRigidSubassemblyPattern74(ids.first(),count,step,serial,false,&report,&issue)){reportError("Subassembly pattern",issue);return;}
+        if(QMessageBox::question(this,"Review rigid subassembly pattern",report,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if(!document_.reviewRigidSubassemblyPattern74(ids.first(),count,step,serial,true,&report,&issue)){reportError("Subassembly pattern",issue);return;}refresh(true);
+    });
+    assemblyMenu->addAction("Review sampled all-solid motion clearance...",this,[this]{
+        bool ok=false;const double end=QInputDialog::getDouble(this,"Motion clearance","End time (s), start at zero",4,.001,3600,3,&ok);if(!ok)return;
+        const int count=QInputDialog::getInt(this,"Motion clearance","Uniform samples (saved track knots also included)",17,2,51,1,&ok);if(!ok)return;
+        const double clearance=QInputDialog::getDouble(this,"Motion clearance","Required nominal clearance (mm)",0,0,1000000,4,&ok);if(!ok)return;
+        QString report,issue;if(!document_.reviewMotionClearance74(0,end,count,clearance,&report,&issue)){reportError("Motion clearance",issue);return;}
+        QDialog dialog(this);dialog.setWindowTitle("Sampled all-solid motion clearance");dialog.resize(720,480);auto* layout=new QVBoxLayout(&dialog);auto* text=new QPlainTextEdit(report,&dialog);text->setReadOnly(true);layout->addWidget(text);auto* close=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);dialog.exec();
+    });
+    assemblyMenu->addAction("Review adaptive all-solid motion clearance...",this,[this]{
+        bool ok=false;const double end=QInputDialog::getDouble(this,"Adaptive motion clearance","End time (s), start at zero",4,.001,3600,3,&ok);if(!ok)return;
+        const int seeds=QInputDialog::getInt(this,"Adaptive motion clearance","Initial uniform samples (all track knots also included)",9,2,51,1,&ok);if(!ok)return;
+        const int budget=QInputDialog::getInt(this,"Adaptive motion clearance","Maximum poses (pair budget also enforced)",51,seeds,256,1,&ok);if(!ok)return;
+        const double clearance=QInputDialog::getDouble(this,"Adaptive motion clearance","Required nominal clearance (mm)",0,0,1000000,4,&ok);if(!ok)return;
+        const double margin=QInputDialog::getDouble(this,"Adaptive motion clearance","Refinement margin (mm)",std::max(1.,clearance),clearance,1000000,4,&ok);if(!ok)return;
+        QString report,issue;if(!document_.reviewAdaptiveMotionClearance75(0,end,seeds,budget,clearance,margin,&report,&issue)){reportError("Adaptive motion clearance",issue);return;}
+        QDialog dialog(this);dialog.setWindowTitle("Adaptive all-solid motion clearance");dialog.resize(720,480);auto* layout=new QVBoxLayout(&dialog);auto* text=new QPlainTextEdit(report,&dialog);text->setReadOnly(true);layout->addWidget(text);auto* close=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);dialog.exec();
+    });
+    assemblyMenu->addAction("Review adaptive live mechanism clearance...",this,[this]{
+        const auto joints=document_.liveArticulatedJointDefinitions();if(joints.isEmpty()){reportError("Adaptive live clearance","Open a saved articulated mechanism first.");return;}
+        const auto serial=document_.documentRevisionSerial();QStringList lines;for(int i=0;i<joints.size();++i){const auto& j=joints[i];if(j.driven&&j.kind!=cad::articulated::JointKind::Fixed)lines<<QString("%1,%2").arg(i+1).arg(j.initial,0,'g',12);}
+        if(lines.isEmpty()){reportError("Adaptive live clearance","No driven moving joints.");return;}bool ok=false;
+        const auto input=QInputDialog::getMultiLineText(this,"Adaptive live clearance","One row per target: 1-based saved joint index, coordinate (radians for revolute, mm for prismatic). Edit at least one value.",lines.join('\n'),&ok);if(!ok)return;
+        QMap<int,double> targets;for(const auto& line:input.split('\n',Qt::SkipEmptyParts)){const auto fields=line.split(',');if(fields.size()!=2){reportError("Adaptive live clearance","Expected two fields per row.");return;}bool a=false,b=false;const int number=fields[0].trimmed().toInt(&a);const double value=fields[1].trimmed().toDouble(&b);if(!a||!b||number<1||number>joints.size()||targets.contains(number-1)){reportError("Adaptive live clearance","Invalid or duplicate drive index/value.");return;}targets.insert(number-1,value);}
+        const int seeds=QInputDialog::getInt(this,"Adaptive live clearance","Initial path samples",9,2,51,1,&ok);if(!ok)return;
+        const int budget=QInputDialog::getInt(this,"Adaptive live clearance","Maximum poses (pair cap also enforced)",51,seeds,256,1,&ok);if(!ok)return;
+        const double clearance=QInputDialog::getDouble(this,"Adaptive live clearance","Required nominal clearance (mm)",0,0,1000000,4,&ok);if(!ok)return;
+        const double margin=QInputDialog::getDouble(this,"Adaptive live clearance","Refinement margin (mm)",std::max(1.,clearance),clearance,1000000,4,&ok);if(!ok)return;
+        const bool smooth=QMessageBox::question(this,"Adaptive live clearance","Use smoothstep instead of linear progression?",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes;
+        if(serial!=document_.documentRevisionSerial()){reportError("Adaptive live clearance","Document changed; restart review.");return;}
+        QString report,issue;if(!document_.reviewAdaptiveLiveClearance75(targets,seeds,budget,clearance,margin,smooth,&report,&issue)){reportError("Adaptive live clearance",issue);return;}
+        QDialog dialog(this);dialog.setWindowTitle("Adaptive live mechanism clearance");dialog.resize(720,480);auto* layout=new QVBoxLayout(&dialog);auto* text=new QPlainTextEdit(report,&dialog);text->setReadOnly(true);layout->addWidget(text);auto* close=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);layout->addWidget(close);connect(close,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);dialog.exec();
+    });
+    assemblyMenu->addAction("Plan reviewed robot waypoint sequence...",this,[this]{
+        const auto ids=selectedIds();if(ids.size()!=1){reportError("Robot sequence","Select a member of the intact generated home robot.");return;}
+        cad::robot38::Dimensions d;QString label,rev,issue;if(!document_.industrialRobotRecipe38(ids.first(),&d,&label,&rev,&issue)){reportError("Robot sequence",issue);return;}
+        cad::robot38::Layout plan;std::string why;if(!cad::robot38::make(d,&plan,&why)){reportError("Robot sequence",QString::fromStdString(why));return;}
+        const auto serial=document_.documentRevisionSerial();bool ok=false;
+        const auto text=QInputDialog::getMultiLineText(this,"Robot TCP sequence","One CSV row per waypoint: time (s), world X,Y,Z (mm), roll,pitch,yaw offsets (deg). 1–6 rows. Home is t=0.",QString("2,%1,%2,%3,0,0,0").arg(plan.tool.x).arg(plan.tool.y).arg(plan.tool.z),&ok);if(!ok)return;
+        QVector<QVector<double>> rows;for(const auto& line:text.split('\n',Qt::SkipEmptyParts)){QVector<double> row;for(const auto& field:line.split(',')){bool parsed=false;const double v=field.trimmed().toDouble(&parsed);if(!parsed){reportError("Robot sequence","Invalid numeric field.");return;}row.append(v);}rows.append(row);}
+        const int samples=QInputDialog::getInt(this,"Robot sequence","Samples per segment",9,9,17,1,&ok);if(!ok)return;
+        QString report;if(!document_.planRobotTrajectory74(ids.first(),rows,samples,false,&report,&issue)){reportError("Robot sequence",issue);return;}
+        if(QMessageBox::question(this,"Review robot sequence",report,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        if(serial!=document_.documentRevisionSerial()){reportError("Robot sequence","Document changed during review.");return;}
+        if(!document_.planRobotTrajectory74(ids.first(),rows,samples,true,&report,&issue)){reportError("Robot sequence",issue);return;}refresh(true);
+    });
     auto* robotPose39=assemblyMenu->addAction("Plan full robot tool pose (XYZ + orientation)...",this,&MainWindow::planIndustrialRobotPose39);
     robotPose39->setObjectName("S39RobotPoseAction");
     assemblyMenu->addAction("Plan industrial robot tool target...",this,&MainWindow::planIndustrialRobotTarget38)->setObjectName("S38RobotTargetAction");
@@ -1051,7 +1158,77 @@ void MainWindow::buildUi() {
     assemblyMenu->addAction("Review reusable component update...",this,&MainWindow::showComponentSync48);
     assemblyMenu->addAction("Synchronize selected component definition to its occurrences...",this,&MainWindow::synchronizeSelectedComponentDefinition);
     assemblyMenu->addAction("Linear pattern of component occurrences...",this,&MainWindow::linearPatternSelectedComponentOccurrence);
+    assemblyMenu->addAction("Create / refresh reviewed linear component pattern...",this,[this]{
+        const auto ids=selectedIds();if(ids.size()!=1){reportError("Reviewed pattern","Select one free component or existing reviewed pattern member.");return;}
+        const auto* selected=document_.find(ids.first());if(!selected)return;const auto serial=document_.documentRevisionSerial();cad::pattern71::Receipt prior;bool existing=false;
+        if(!selected->componentPattern71.isEmpty())existing=cad::pattern71::decode(selected->componentPattern71,selected->id,&prior);
+        else for(const auto& member:document_.parts())if(member.componentPattern71.value("source").toString()==selected->id){existing=cad::pattern71::decode(member.componentPattern71,member.id,&prior);break;}
+        if(existing&&prior.spacing.size()!=3){reportError("Reviewed pattern","Use Edit reviewed component pattern for circular layouts.");return;}
+        bool ok=false;const int count=existing?prior.count:QInputDialog::getInt(this,"Reviewed linear pattern","Total occurrences (2–32):",3,2,32,1,&ok);if(!existing&&!ok)return;
+        const auto spacing=valuesDialog(this,"Reviewed pattern spacing",{"World X spacing (mm)","World Y spacing (mm)","World Z spacing (mm)"},existing?prior.spacing:QVector<double>{25,0,0},-1e6,1e6);if(!spacing)return;
+        QString report,issue;if(!document_.reviewLinearComponentPattern71(ids.first(),count,*spacing,serial,false,&report,&issue)){reportError("Reviewed pattern",issue);return;}
+        if(QMessageBox::question(this,"Review linear component pattern",report,QMessageBox::Apply|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Apply)return;
+        if(!document_.reviewLinearComponentPattern71(ids.first(),count,*spacing,serial,true,&report,&issue)){reportError("Reviewed pattern",issue);return;}refresh(true);
+    })->setObjectName("A4ReviewedLinearPatternAction");
+    assemblyMenu->addAction("Edit reviewed component pattern (linear / circular / count)...",this,[this]{
+        const auto ids=selectedIds();if(ids.size()!=1){reportError("Reviewed pattern","Select one free component or existing reviewed pattern member.");return;}
+        const auto* selected=document_.find(ids.first());if(!selected)return;const auto serial=document_.documentRevisionSerial();cad::pattern71::Receipt prior;bool existing=false;
+        if(!selected->componentPattern71.isEmpty())existing=cad::pattern71::decode(selected->componentPattern71,selected->id,&prior);
+        else for(const auto& member:document_.parts())if(member.componentPattern71.value("source").toString()==selected->id){existing=cad::pattern71::decode(member.componentPattern71,member.id,&prior);break;}
+        bool ok=false;const auto mode=QInputDialog::getItem(this,"Reviewed pattern","Layout:",{"Linear XYZ","Circular world Z","Circular arbitrary axis"},existing&&prior.spacing.size()==7?2:existing&&prior.spacing.size()==4?1:0,false,&ok);if(!ok)return;
+        const bool circular=mode=="Circular world Z",arbitrary=mode=="Circular arbitrary axis";
+        const int count=QInputDialog::getInt(this,"Reviewed pattern","Total occurrences (2–32):",existing?prior.count:3,2,32,1,&ok);if(!ok)return;
+        const auto spacing=arbitrary?valuesDialog(this,"Reviewed arbitrary-axis pattern",{"Axis point X (mm)","Axis point Y (mm)","Axis point Z (mm)","Angle step (degrees)","Axis direction X","Axis direction Y","Axis direction Z"},existing&&prior.spacing.size()==7?prior.spacing:QVector<double>{0,0,0,120,0,0,1},-1e6,1e6):circular?valuesDialog(this,"Reviewed circular pattern",{"World axis X (mm)","World axis Y (mm)","World axis Z (mm)","Angle step (degrees)"},existing&&prior.spacing.size()==4?prior.spacing:QVector<double>{0,0,0,120},-1e6,1e6):valuesDialog(this,"Reviewed pattern spacing",{"World X spacing (mm)","World Y spacing (mm)","World Z spacing (mm)"},existing&&prior.spacing.size()==3?prior.spacing:QVector<double>{25,0,0},-1e6,1e6);if(!spacing)return;
+        QString report,issue;if(!document_.reviewLinearComponentPattern71(ids.first(),count,*spacing,serial,false,&report,&issue)){reportError("Reviewed pattern",issue);return;}
+        if(QMessageBox::question(this,"Review component pattern",report,QMessageBox::Apply|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Apply)return;
+        if(!document_.reviewLinearComponentPattern71(ids.first(),count,*spacing,serial,true,&report,&issue)){reportError("Reviewed pattern",issue);return;}refresh(true);
+    })->setObjectName("B1ReviewedPatternAction");
     assemblyMenu->addAction("Circular Z-axis pattern of component occurrences...",this,&MainWindow::circularPatternSelectedComponentOccurrence);
+    assemblyMenu->addAction("Create / reassociate coaxial cylinder joint...",this,[this]{
+        const auto refs=viewport_->selectedFaceReferences();if(refs.size()!=2){reportError("Cylindrical joint","In face selection mode select two cylindrical faces, parent first and child second.");return;}
+        const auto revision=document_.documentRevisionSerial();const auto* child=document_.find(refs[1].partId);if(!child)return;
+        double minimum=-180,maximum=180;
+        if(child->assemblyJointType.isEmpty()){const auto limits=valuesDialog(this,"Cylindrical joint angle limits",{"Minimum degrees","Maximum degrees"},{-180,180},-3600,3600);if(!limits)return;minimum=(*limits)[0];maximum=(*limits)[1];}
+        cad::CylindricalFaceMeasurement a,b;QString error;if(!document_.measureCylindricalFace(refs[0],&a,&error)||!document_.measureCylindricalFace(refs[1],&b,&error)){reportError("Cylindrical joint",error);return;}
+        if(QMessageBox::question(this,"Review cylindrical joint",QString("Parent radius %1 mm; child radius %2 mm. Preserve current component positions and bind the common analytic axis? Changing the axis line requires zero angle; radius-only repair can preserve the current angle. This is not a bearing fit or load certification.").arg(a.radiusMm).arg(b.radiusMm),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        if(!document_.bindCylinderJoint71(refs[0],refs[1],minimum,maximum,revision,&error)){reportError("Cylindrical joint",error);return;}refresh(true);
+    })->setObjectName("A4CylinderJointAction");
+    assemblyMenu->addAction("Create / reassociate coaxial prismatic guide...",this,[this]{
+        const auto refs=viewport_->selectedFaceReferences();if(refs.size()!=2){reportError("Coaxial guide","Select two cylindrical faces, parent first and sliding child second.");return;}
+        const auto revision=document_.documentRevisionSerial();const auto* child=document_.find(refs[1].partId);if(!child)return;
+        double minimum=-100,maximum=100;
+        if(child->assemblyJointType.isEmpty()){const auto limits=valuesDialog(this,"Guide travel limits",{"Minimum travel (mm)","Maximum travel (mm)"},{-100,100},-1e6,1e6);if(!limits)return;minimum=(*limits)[0];maximum=(*limits)[1];}
+        cad::CylindricalFaceMeasurement a,b;QString issue;if(!document_.measureCylindricalFace(refs[0],&a,&issue)||!document_.measureCylindricalFace(refs[1],&b,&issue)){reportError("Coaxial guide",issue);return;}
+        if(QMessageBox::question(this,"Review coaxial guide",QString("Parent radius %1 mm; sliding radius %2 mm. Bind the common axis without moving either occurrence? This validates analytic alignment, not fit, contact or travel clearance.").arg(a.radiusMm).arg(b.radiusMm),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        if(!document_.bindCylinderJoint71(refs[0],refs[1],minimum,maximum,revision,&issue,true)){reportError("Coaxial guide",issue);return;}refresh(true);
+    })->setObjectName("B2CylinderGuideAction");
+    assemblyMenu->addAction("Create / reassociate rigid coplanar joint...",this,[this]{
+        const auto refs=viewport_->selectedFaceReferences();if(refs.size()!=2){reportError("Rigid plane joint","Select two planar faces on distinct solid component occurrences, parent first.");return;}
+        const auto revision=document_.documentRevisionSerial();QString issue;
+        if(QMessageBox::question(this,"Review rigid plane joint","Bind the current rigid pose to a shared analytic plane? This does not align components or certify finite face contact, fastening or fit.",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+        if(!document_.bindRigidPlaneJoint74(refs[0],refs[1],revision,&issue)){reportError("Rigid plane joint",issue);return;}refresh(true);
+    })->setObjectName("B3RigidPlaneAction");
+    assemblyMenu->addAction("Audit all saved geometry joint anchors...",this,[this]{QString issue;if(!document_.validateCylinderJointAnchors71(&issue)){reportError("Geometry joint audit",issue);return;}QMessageBox::information(this,"Geometry joint audit","Saved cylindrical and rigid plane witnesses match current geometry (if any). This is not a fit or motion certification.");})->setObjectName("B3JointAuditAction");
+    assemblyMenu->addAction("Audit saved cylindrical joint anchors...",this,[this]{QString issue;if(!document_.validateCylinderJointAnchors71(&issue)){reportError("Cylindrical joint audit",issue);return;}QMessageBox::information(this,"Cylindrical joint audit","All saved cylindrical and rigid plane witnesses match current geometry (if any). This does not validate the complete assembly fit or motion.");});
+    assemblyMenu->addAction("Review nominal external gear pair...",this,[this]{
+        const auto ids=selectedIds();if(ids.size()!=2){reportError("Gear pair","Select two revolute gear components (leader first).");return;}
+        const auto serial=document_.documentRevisionSerial();const auto values=valuesDialog(this,"Nominal external gear pair",{"Leader tooth count","Follower tooth count","Module (mm)","Axis distance tolerance (mm)"},{20,40,2,0.05},0,1000);if(!values)return;
+        if(std::floor((*values)[0])!=(*values)[0]||std::floor((*values)[1])!=(*values)[1]){reportError("Gear pair","Tooth counts must be integers.");return;}
+        QString text,issue;auto review=[&](bool commit){return document_.reviewExternalGearPair71(ids[0],ids[1],int((*values)[0]),int((*values)[1]),(*values)[2],(*values)[3],serial,commit,&text,&issue);};
+        if(!review(false)){reportError("Gear pair",issue);return;}
+        if(QMessageBox::question(this,"Review gear relationship",text,QMessageBox::Apply|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Apply)return;
+        if(!review(true)){reportError("Gear pair",issue);return;}refresh(true);
+    })->setObjectName("A4ExternalGearPairAction");
+    assemblyMenu->addAction("Review nominal rack and pinion...",this,[this]{
+        const auto ids=selectedIds();if(ids.size()!=2){reportError("Rack and pinion","Select a revolute pinion first, then a prismatic rack sharing its parent.");return;}
+        const auto serial=document_.documentRevisionSerial();const auto v=valuesDialog(this,"Nominal rack and pinion",{"Pinion tooth count","Module (mm)","Pitch line tolerance (mm)"},{20,2,0.05},0,1000);if(!v)return;
+        if(std::floor((*v)[0])!=(*v)[0]){reportError("Rack and pinion","Tooth count must be an integer.");return;}
+        const auto pitch=valuesDialog(this,"Rack pitch line point (world coordinates)",{"X (mm)","Y (mm)","Z (mm)"},{0,20,0},-1e6,1e6);if(!pitch)return;
+        QString text,issue;auto review=[&](bool commit){return document_.reviewRackPinion72(ids[0],ids[1],int((*v)[0]),(*v)[1],(*v)[2],*pitch,serial,commit,&text,&issue);};
+        if(!review(false)){reportError("Rack and pinion",issue);return;}
+        if(QMessageBox::question(this,"Review rack and pinion relationship",text,QMessageBox::Apply|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Apply)return;
+        if(!review(true)){reportError("Rack and pinion",issue);return;}refresh(true);
+    })->setObjectName("B1RackPinionAction");
     auto* rigidJointAction = assemblyMenu->addAction("Create rigid joint (select parent then child)...",this,&MainWindow::createRigidJoint);
     assemblyMenu->addAction("Solve assembly frame mates (three point pairs)...",this,&MainWindow::solveAssemblyFrameMates);
     assemblyMenu->addAction("Inspect/remove individual live rigid mate links...",this,
@@ -1389,14 +1566,25 @@ void MainWindow::buildUi() {
     auto* sweep54=create->addAction("Sweep captured profile along edges...",this,&MainWindow::sweepCapturedFace54);sweep54->setObjectName("S54SweepAction");
     create->addAction("Save last reviewed profile recipe...",this,&MainWindow::saveProfileRecipe60);
     create->addAction("Preview saved profile recipe...",this,&MainWindow::loadProfileRecipe60);
+    create->addAction("Edit tracked profile parameters...",this,&MainWindow::editTrackedProfileParameters67)->setObjectName("S67EditProfileParametersAction");
     create->addAction("Edit tracked profile definition...",this,&MainWindow::editTrackedProfile61)->setObjectName("S61EditProfileAction");
+    create->addAction("Replace tracked profile references...",this,&MainWindow::rebindTrackedProfile69)->setObjectName("A2RebindProfileAction");
     create->addAction("Detach tracked profile definition...",this,&MainWindow::detachTrackedProfile61)->setObjectName("S61DetachProfileAction");
     create->addAction("Pattern solid at explicit translations...",this,&MainWindow::explicitPattern60)->setObjectName("S60ExplicitPatternAction");
+    create->addAction("Reviewed rigid placement pattern...",this,&MainWindow::rigidPattern64);
     create->addAction("Extrude multiple sketch loops...",this,&MainWindow::multiLoopSketch60)->setObjectName("S60MultiLoopAction");
+    create->addAction("Sketch multiple loops on canvas...",this,&MainWindow::multiLoopCanvas69)->setObjectName("A2MultiLoopCanvasAction");
+    create->addAction("Create editable multi-loop from coordinates...",this,&MainWindow::createEditableMultiLoopCoordinates70)->setObjectName("A3MultiLoopCoordinatesAction");
+    create->addAction("Edit multi-loop sketch...",this,&MainWindow::editMultiLoop70)->setObjectName("A3EditMultiLoopAction");
     create->addAction("Batch drill selected planar face...",this,&MainWindow::faceHoleBatch60)->setObjectName("S60FaceHoleBatchAction");
+    create->addAction("Blind fasteners on trimmed face...",this,&MainWindow::fastenerBatch63)->setObjectName("S63FastenerBatchAction");
+    create->addAction("Fold sheet from face boundary edge...",this,&MainWindow::edgeFlange63)->setObjectName("S63EdgeFlangeAction");
     auto* surfaceLoftAction=create->addAction("Lofted surface through rectangular sections...",this,&MainWindow::createLoftedSurfaceBody);
     auto* selectedFaceLoftAction=create->addAction("Loft surface between selected face boundaries...",this,&MainWindow::loftSelectedFaceBoundaries);
     selectedFaceLoftAction->setToolTip("Select two or three faces (different polygons and curved boundaries allowed); loft their outer boundary wires into an open surface.");
+    create->addAction("Fill selected edge boundary...",this,&MainWindow::fillSelectedBoundary64);
+    create->addAction("Fill selected face boundary...",this,&MainWindow::fillSelectedFaceBoundary66)->setObjectName("S66FaceBoundaryAction");
+    create->addAction("Fill boundary by exact edge indices...",this,&MainWindow::fillIndexedBoundary77)->setObjectName("S77IndexedBoundaryAction");
     create->addAction("Extrude selected edge as a surface...",this,&MainWindow::extrudeSelectedEdgeSurface);
     create->addAction("Revolve selected edge as a surface...",this,&MainWindow::revolveSelectedEdgeSurface);
     auto* surfaceOffsetAction=create->addAction("Offset selected surface face...",this,&MainWindow::offsetSelectedSurface);
@@ -5148,6 +5336,7 @@ void MainWindow::editInteractiveSketch(){
     if(part->constrainedPolygonGeometryToken!=part->geometryToken){
         reportError("Sketch canvas","The sketch link is stale after a direct edit. The existing geometry is preserved.");return;
     }
+    if(!part->constrainedInnerLoops70.isEmpty()){editMultiLoop70();return;}
     SketchCanvasDialog dialog(this);
     dialog.setSketch(part->constrainedPolygonSketch,part->constrainedPolygonBoundary,
                      part->constrainedPolygonDepthMm,part->constrainedPolygonPlane);
@@ -6894,6 +7083,7 @@ void MainWindow::editConstrainedPolygonExtrusion() {
     if(part->geometryToken!=part->constrainedPolygonGeometryToken){
         reportError("Edit constrained sketch","The sketch is stale after a direct geometry edit.");return;
     }
+    if(!part->constrainedInnerLoops70.isEmpty()){editMultiLoop70();return;}
     cad::SketchModel sketch=part->constrainedPolygonSketch;
     const QStringList boundary=part->constrainedPolygonBoundary;
     QDialog dialog(this);dialog.setWindowTitle("Edit constrained polygon sketch");dialog.setMinimumWidth(410);
@@ -6962,6 +7152,7 @@ void MainWindow::editConstrainedSketchRelations() {
        part->geometryToken!=part->constrainedPolygonGeometryToken){
         reportError("Sketch constraints","Select a current constrained polygon sketch. A direct geometry edit makes its sketch history stale.");return;
     }
+    if(!part->constrainedInnerLoops70.isEmpty()){editMultiLoop70();return;}
     cad::SketchModel sketch=part->constrainedPolygonSketch;
     QStringList pointIds,segmentIds,circleIds;
     for(const auto& point:sketch.points)pointIds.append(point.id);
@@ -7096,6 +7287,7 @@ void MainWindow::editConstrainedSketchCircles() {
     if(!part||!part->hasConstrainedPolygonDefinition||part->geometryToken!=part->constrainedPolygonGeometryToken){
         reportError("Sketch circles","Select a current constrained polygon sketch.");return;
     }
+    if(!part->constrainedInnerLoops70.isEmpty()){editMultiLoop70();return;}
     cad::SketchModel sketch=part->constrainedPolygonSketch;
     bool accepted=false;
     const QString operation=QInputDialog::getItem(this,"Sketch circles","Action:",
@@ -7114,6 +7306,8 @@ void MainWindow::editConstrainedSketchCircles() {
         bool centerUsed=part->constrainedPolygonBoundary.contains(center);
         for(const auto& circle:sketch.circles)if(circle.centerPointId==center)centerUsed=true;
         for(const auto& segment:sketch.segments)if(segment.startPointId==center||segment.endPointId==center)centerUsed=true;
+        for(const auto& arc:sketch.arcs)if(arc.startPointId==center||arc.endPointId==center||arc.midpointId==center)centerUsed=true;
+        for(const auto& spline:sketch.splines)if(spline.startPointId==center||spline.endPointId==center||spline.control1PointId==center||spline.control2PointId==center)centerUsed=true;
         for(const auto& constraint:sketch.constraints)
             if((constraint.pointA==center||constraint.pointB==center)&&constraint.type!=cad::SketchConstraintType::FixedPoint)centerUsed=true;
         if(!centerUsed){
@@ -8440,6 +8634,86 @@ void MainWindow::loftSelectedFaceBoundaries() {
     refresh(true);
     statusBar()->showMessage("Created an open lofted surface from selected face boundaries. "
         "The source faces are not associatively linked.",9500);
+}
+
+void MainWindow::fillSelectedBoundary64(){
+    const auto refs=viewport_->selectedEdgeReferences();
+    if(refs.size()<3||refs.size()>16){reportError("Boundary patch","Select 3–16 edges forming one closed boundary.");return;}
+    std::vector<TopoDS_Edge> edges;
+    for(const auto& ref:refs){const auto shape=selectedSubshape(document_,ref.partId,ref.geometryToken,ref.edgeIndex,TopAbs_EDGE);if(shape.IsNull()){reportError("Boundary patch","A selected edge is stale.");return;}edges.push_back(TopoDS::Edge(shape));}
+    TopoDS_Face patch;QString error;const auto serial=document_.documentRevisionSerial();
+    if(!cad::makeBoundaryPatch64(edges,&patch,&error)){
+        QStringList inventory;for(qsizetype i=0;i<refs.size();++i){const auto& ref=refs[i];const auto* body=document_.find(ref.partId);inventory<<QStringLiteral("Selection %1: %2 / edge %3").arg(i+1).arg(body?body->name:ref.partId).arg(ref.edgeIndex);}
+        reportError("Boundary patch",error+QStringLiteral("\nSelected edge inventory:\n")+inventory.join('\n'));return;
+    }
+    if(QMessageBox::question(this,"Boundary patch","Create a detached positional-continuity surface patch? Source edges remain unchanged. No tangency guarantee.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    if(serial!=document_.documentRevisionSerial()||!document_.addSurfaceBody("Boundary Patch",patch,&error)){reportError("Boundary patch",error.isEmpty()?QStringLiteral("Scene changed; select edges again."):error);return;}refresh(true);
+}
+
+// An explicit topology inventory is useful when several edges overlap in a
+// viewport projection or the graphics driver's hit test is ambiguous. The
+// indices below are UNIQUE map indices, not traversal/viewport indices.
+void MainWindow::fillIndexedBoundary77(){
+    const auto ids=selectedIds();
+    if(ids.size()!=1){reportError("Indexed boundary patch","Select exactly one source body in the Design browser.");return;}
+    const auto* part=document_.find(ids.first());
+    if(!part||part->shape.IsNull()){reportError("Indexed boundary patch","Source geometry is unavailable.");return;}
+    const auto serial=document_.documentRevisionSerial();
+    const auto sourceId=part->id,token=part->geometryToken;
+    try{
+        TopTools_IndexedMapOfShape inventory;TopExp::MapShapes(part->shape,TopAbs_EDGE,inventory);
+        if(inventory.Extent()<3||inventory.Extent()>256){reportError("Indexed boundary patch","Use a source body with 3–256 unique edges.");return;}
+        QStringList rows;
+        for(int i=1;i<=inventory.Extent();++i){
+            const auto edge=TopoDS::Edge(inventory.FindKey(i));
+            TopoDS_Vertex a,b;TopExp::Vertices(edge,a,b,true);
+            if(a.IsNull()||b.IsNull()||BRep_Tool::Degenerated(edge)){rows<<QString("%1: unavailable (degenerate or missing endpoints)").arg(i);continue;}
+            const auto x=BRep_Tool::Pnt(a),y=BRep_Tool::Pnt(b);
+            GProp_GProps props;BRepGProp::LinearProperties(edge,props);
+            rows<<QString("%1: (%2, %3, %4) -> (%5, %6, %7), length %8 mm")
+                .arg(i).arg(x.X(),0,'g',8).arg(x.Y(),0,'g',8).arg(x.Z(),0,'g',8)
+                .arg(y.X(),0,'g',8).arg(y.Y(),0,'g',8).arg(y.Z(),0,'g',8).arg(props.Mass(),0,'g',8);
+        }
+        QDialog dialog(this);dialog.setWindowTitle("Indexed boundary patch");dialog.setObjectName("S77BoundaryDialog");dialog.resize(760,540);
+        auto* layout=new QVBoxLayout(&dialog);
+        auto* description=new QLabel("Source: "+part->name+". Enter 3–16 distinct edge numbers, separated by commas. The kernel checks one closed loop; no automatic gap healing.",&dialog);
+        description->setWordWrap(true);layout->addWidget(description);
+        auto* list=new QPlainTextEdit(rows.join('\n'),&dialog);list->setReadOnly(true);list->setObjectName("S77EdgeInventory");layout->addWidget(list);
+        auto* input=new QLineEdit(&dialog);input->setObjectName("S77EdgeIndices");input->setAccessibleName("Boundary edge indices");input->setPlaceholderText("1, 2, 3, 4");layout->addWidget(input);
+        auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);layout->addWidget(buttons);
+        connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+        if(dialog.exec()!=QDialog::Accepted)return;
+        const auto* current=document_.find(sourceId);
+        if(serial!=document_.documentRevisionSerial()||!current||current->geometryToken!=token){reportError("Indexed boundary patch","Source changed; open a new inventory.");return;}
+        const auto fields=input->text().split(',');std::vector<TopoDS_Edge> edges;QSet<int> used;
+        if(fields.size()<3||fields.size()>16){reportError("Indexed boundary patch","Enter 3–16 distinct current edge indices.");return;}
+        for(const auto& field:fields){bool ok=false;const int i=field.trimmed().toInt(&ok);if(!ok||i<1||i>inventory.Extent()||used.contains(i)){reportError("Indexed boundary patch","Invalid or repeated edge index.");return;}used.insert(i);edges.push_back(TopoDS::Edge(inventory.FindKey(i)));}
+        TopoDS_Face patch;QString issue;
+        if(!cad::makeBoundaryPatch64(edges,&patch,&issue)){reportError("Indexed boundary patch",issue);return;}
+        GProp_GProps props;BRepGProp::SurfaceProperties(patch,props);
+        confirmPreview("Preview indexed boundary patch",QString("Create detached surface, area %1 mm²? Exact source edges remain unchanged. No associative or tangency guarantee.").arg(props.Mass(),0,'g',12),patch,[this,serial,sourceId,token,patch]{
+            const auto* current=document_.find(sourceId);QString error;
+            if(serial!=document_.documentRevisionSerial()||!current||current->geometryToken!=token){reportError("Indexed boundary patch","Source changed; open a new inventory.");return;}
+            if(!document_.addSurfaceBody("Indexed Boundary Patch",patch,&error)){reportError("Indexed boundary patch",error);return;}refresh(true);
+        });
+    }catch(const Standard_Failure& e){reportError("Indexed boundary patch",QString::fromUtf8(e.what()));}
+}
+
+void MainWindow::fillSelectedFaceBoundary66(){
+    const auto refs=viewport_->selectedFaceReferences();
+    if(refs.size()!=1){reportError("Face boundary patch","Switch to Select > Faces and select exactly one face with a single outer loop.");return;}
+    const auto& ref=refs.first();const auto serial=document_.documentRevisionSerial();
+    const auto source=selectedSubshape(document_,ref.partId,ref.geometryToken,ref.faceIndex,TopAbs_FACE);
+    if(source.IsNull()){reportError("Face boundary patch","The selected face is stale; select it again.");return;}
+    TopoDS_Face patch;QString error;
+    if(!cad::makeFaceBoundaryPatch66(TopoDS::Face(source),&patch,&error)){reportError("Face boundary patch",error);return;}
+    GProp_GProps props;BRepGProp::SurfaceProperties(patch,props);
+    confirmPreview("Preview face boundary patch",QString("Create detached surface, area %1 mm²? The source face remains unchanged. No associative or tangency guarantee.").arg(props.Mass(),0,'g',12),patch,[this,serial,patch]{
+        QString issue;if(serial!=document_.documentRevisionSerial()){reportError("Face boundary patch","Scene changed; select the face again.");return;}
+        QString name="Face Boundary Patch";int suffix=2;
+        while(std::any_of(document_.parts().cbegin(),document_.parts().cend(),[&](const cad::Part& p){return p.name.compare(name,Qt::CaseInsensitive)==0;}))name=QString("Face Boundary Patch %1").arg(suffix++);
+        if(!document_.addSurfaceBody(name,patch,&issue)){reportError("Face boundary patch",issue);return;}refresh(true);
+    });
 }
 
 void MainWindow::extrudeSelectedEdgeSurface() {
@@ -10059,17 +10333,18 @@ void MainWindow::planIndustrialRobotPose39(){
     cad::robot38::Layout plan;std::string why;if(!cad::robot38::make(d,&plan,&why)){reportError("Robot full pose",QString::fromStdString(why));return;}
     QDialog dialog(this);dialog.setObjectName("S39RobotPoseDialog");dialog.setWindowTitle("Industrial robot — full TCP position and orientation");dialog.resize(680,560);auto* layout=new QVBoxLayout(&dialog);
     auto* info=new QLabel("Specify TCP XYZ and fixed-world rotation offsets from the home tool orientation. Rotation is Rz(yaw) Ry(pitch) Rx(roll) applied to home. "
-        "Seed angles guide the numerical solution, not the physical starting pose. Motion review always starts at generated home. Nine discrete interference samples are checked; unsampled collision is possible.",&dialog);info->setWordWrap(true);layout->addWidget(info);
+        "Seed angles guide the numerical solution, not the physical starting pose. Motion review always starts at generated home. Nine discrete interference samples are checked by default; select up to 33. Unsampled collision is possible.",&dialog);info->setWordWrap(true);layout->addWidget(info);
     auto* form=new QFormLayout;layout->addLayout(form);
     auto spin=[&](const QString& label,double initial,double limit,const QString& suffix){auto* v=new QDoubleSpinBox(&dialog);v->setRange(-limit,limit);v->setDecimals(5);v->setValue(initial);v->setSuffix(suffix);form->addRow(label,v);return v;};
     auto* x=spin("Target X",plan.tool.x,2000," mm");auto* y=spin("Target Y",plan.tool.y,2000," mm");auto* z=spin("Target Z",plan.tool.z,2000," mm");
     auto* roll=spin("World roll offset",0,180," deg");auto* pitch=spin("World pitch offset",0,180," deg");auto* yaw=spin("World yaw offset",0,180," deg");
     std::array<QDoubleSpinBox*,6> seed{};for(int j=0;j<6;++j)seed[j]=spin(QString("Numerical seed J%1").arg(j+1),0,plan.limit[j]," deg");
+    auto* samples=new QSpinBox(&dialog);samples->setRange(9,33);samples->setValue(9);form->addRow("Interference samples",samples);
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);buttons->button(QDialogButtonBox::Ok)->setText("Review full pose");layout->addWidget(buttons);
     connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
     if(dialog.exec()!=QDialog::Accepted)return;
     QVector<double> start;for(auto* v:seed)start.append(v->value());QString report;bool overlap=false;
-    auto review=[&](bool commit){return document_.planIndustrialRobotPose39(ids.first(),x->value(),y->value(),z->value(),roll->value(),pitch->value(),yaw->value(),start,commit,&report,&overlap,&issue);};
+    auto review=[&](bool commit){return document_.planIndustrialRobotPose39(ids.first(),x->value(),y->value(),z->value(),roll->value(),pitch->value(),yaw->value(),start,commit,&report,&overlap,&issue,samples->value());};
     if(!review(false)){reportError("Robot full pose",issue);return;}if(overlap){reportError("Robot full pose blocked",report);return;}
     if(QMessageBox::question(this,"Review full TCP pose",report+"\nApply sampled pose? Undo returns to home.",QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
     if(!review(true)){reportError("Robot full pose",issue);return;}refresh(true);statusBar()->showMessage("Full TCP pose applied after sampled review.",10000);
@@ -14246,6 +14521,56 @@ void MainWindow::editTrackedProfile61(){
         QString issue;if(!document_.reviewTrackedProfile61(id,request,revision,true,nullptr,&issue)){reportError("Tracked profile",issue);return;}refresh(true);
     });
 }
+void MainWindow::editTrackedProfileParameters67(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Tracked profile parameters","Select exactly one tracked profile result.");return;}
+    const auto id=ids.first();const auto* owner=document_.find(id);const auto revision=document_.documentRevisionSerial();
+    if(!owner||owner->profileFeature61.isEmpty()){reportError("Tracked profile parameters","Select a tracked profile result.");return;}
+    cad::ProfileSolidRequest54 request;QString token,error;
+    if(!cad::profile61::decode(owner->profileFeature61,id,&token,&request,&error)){reportError("Tracked profile parameters",error);return;}
+    QDialog dialog(this);dialog.setWindowTitle("Tracked profile parameters");dialog.setMinimumWidth(440);
+    auto* form=new QFormLayout(&dialog);
+    auto* note=new QLabel("Exact source references are retained. Preview rebuilds all dependent geometry before applying; use Replace tracked profile references to reselect references.",&dialog);note->setWordWrap(true);form->addRow(note);
+    QVector<QLineEdit*> fields;QVector<double*> destinations;
+    auto number=[&](const QString& name,double& value){auto* field=new QLineEdit(QString::number(value,'g',17),&dialog);field->setObjectName(QString("S67Parameter%1").arg(fields.size()));form->addRow(name,field);fields.append(field);destinations.append(&value);};
+    QCheckBox* reverse=nullptr;QCheckBox* closed=nullptr;QListWidget* order=nullptr;
+    switch(request.operation){
+    case cad::ProfileOperation54::Extrude:number("X translation (mm)",request.x);number("Y translation (mm)",request.y);number("Z translation (mm)",request.z);break;
+    case cad::ProfileOperation54::Revolve:number("Axis origin X (mm)",request.x);number("Axis origin Y (mm)",request.y);number("Axis origin Z (mm)",request.z);number("Axis direction X",request.axisX);number("Axis direction Y",request.axisY);number("Axis direction Z",request.axisZ);number("Signed angle (degrees)",request.degrees);break;
+    case cad::ProfileOperation54::Sweep:
+        reverse=new QCheckBox("Reverse first path edge",&dialog);reverse->setChecked(request.reverseFirstEdge);reverse->setObjectName("S67ReversePath");form->addRow(reverse);
+        closed=new QCheckBox("Explicitly allow closed path",&dialog);closed->setChecked(request.allowClosedPath);closed->setObjectName("S67ClosedPath");form->addRow(closed);break;
+    case cad::ProfileOperation54::Loft:break;
+    }
+    if(request.operation==cad::ProfileOperation54::Loft||request.operation==cad::ProfileOperation54::Sweep){
+        order=new QListWidget(&dialog);order->setObjectName("S67ReferenceOrder");
+        const bool loft=request.operation==cad::ProfileOperation54::Loft;
+        const int count=static_cast<int>(loft?request.sections.size():request.path.size());
+        for(int i=0;i<count;++i){const auto partId=loft?request.sections[i].partId:request.path[i].partId;const auto* part=document_.find(partId);const int index=loft?request.sections[i].faceIndex:request.path[i].edgeIndex;
+            auto* item=new QListWidgetItem(QString("%1: %2 %3").arg(part?part->name:partId,loft?QStringLiteral("Face"):QStringLiteral("Edge")).arg(index),order);item->setData(Qt::UserRole,i);}
+        order->setCurrentRow(0);form->addRow(loft?"Section sequence":"Path sequence",order);
+        auto* up=new QPushButton("Move selected up",&dialog);auto* down=new QPushButton("Move selected down",&dialog);form->addRow(up,down);
+        auto move=[order](int direction){const int row=order->currentRow(),next=row+direction;if(row<0||next<0||next>=order->count())return;auto* item=order->takeItem(row);order->insertItem(next,item);order->setCurrentRow(next);};
+        connect(up,&QPushButton::clicked,&dialog,[move]{move(-1);});connect(down,&QPushButton::clicked,&dialog,[move]{move(1);});
+    }
+    auto* result=new QComboBox(&dialog);result->setObjectName("S67ResultMode");result->addItems({"New body","Join copy","Cut copy","Intersection copy"});result->setCurrentIndex(static_cast<int>(request.resultMode));
+    // Changing an existing boolean operation keeps its exact target. A new
+    // body cannot gain a target implicitly; expert editor handles that case.
+    result->setEnabled(request.resultMode!=cad::ProfileResult54::NewBody);form->addRow("Result operation",result);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);form->addRow(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    for(qsizetype i=0;i<fields.size();++i){bool ok=false;const double value=fields[i]->text().toDouble(&ok);if(!ok||!std::isfinite(value)||std::abs(value)>1e6){reportError("Tracked profile parameters","Enter finite numeric parameters within ±1,000,000, using a decimal point.");return;}*destinations[i]=value;}
+    if(reverse)request.reverseFirstEdge=reverse->isChecked();if(closed)request.allowClosedPath=closed->isChecked();
+    if(order){const auto sections=request.sections;const auto path=request.path;const auto loops=request.innerLoopOrder;
+        for(int i=0;i<order->count();++i){const int j=order->item(i)->data(Qt::UserRole).toInt();if(request.operation==cad::ProfileOperation54::Loft){request.sections[i]=sections[j];if(!loops.isEmpty())request.innerLoopOrder[i]=loops[j];}else request.path[i]=path[j];}}
+    request.resultMode=static_cast<cad::ProfileResult54>(result->currentIndex());if(request.resultMode==cad::ProfileResult54::NewBody){request.targetId.clear();request.targetToken.clear();}
+    TopoDS_Shape preview;if(!document_.reviewTrackedProfile61(id,request,revision,false,&preview,&error)){reportError("Tracked profile parameters",error);return;}
+    GProp_GProps props;BRepGProp::VolumeProperties(preview,props);
+    QStringList affected;if(!document_.linkedBodyImpact(id,&affected,&error)){reportError("Tracked profile parameters",error);return;}affected.removeAll(id);
+    confirmPreview("Review tracked profile parameters",QString("Update the existing result to volume %1 mm³? %2 linked downstream bodies in the impact plan must remain valid. Existing drawing references may become stale.").arg(props.Mass(),0,'g',12).arg(affected.size()),preview,[this,id,request,revision]{
+        QString issue;if(!document_.reviewTrackedProfile61(id,request,revision,true,nullptr,&issue)){reportError("Tracked profile parameters",issue);return;}refresh(true);
+    });
+}
 void MainWindow::detachTrackedProfile61(){
     const auto ids=selectedIds();if(ids.size()!=1){reportError("Tracked profile","Select one tracked result.");return;}
     const auto id=ids.first();const auto revision=document_.documentRevisionSerial();
@@ -14269,25 +14594,37 @@ void MainWindow::showPlanarWorkshop60(){
     double minX=outline[0][0],minY=outline[0][1],maxX=minX,maxY=minY;
     for(const auto& p:outline){minX=std::min(minX,p[0]);minY=std::min(minY,p[1]);maxX=std::max(maxX,p[0]);maxY=std::max(maxY,p[1]);}
     const auto openedRevision=document_.documentRevisionSerial();bool ok=false;
-    const auto mode=QInputDialog::getItem(this,"Planar engineering worksheet","Select operation. Coordinates use the face's local plane, translated so its minimum X and Y are 20 mm.",{"Nominal convex contour","Flat sheet bend band"},0,false,&ok);if(!ok)return;
+    const auto mode=QInputDialog::getItem(this,"Planar engineering worksheet","Select operation. Coordinates use the face's local plane, translated so its minimum X and Y are 20 mm.",{"Nominal convex contour","Flat sheet bend band","Nominal convex pocket"},0,false,&ok);if(!ok)return;
     std::vector<cad::planar60::Point> points;QStringList rows;for(const auto& p:outline){const double x=p[0]-minX+20,y=p[1]-minY+20;points.push_back({x,y});rows<<QString("%1, %2").arg(x,0,'g',12).arg(y,0,'g',12);}
-    const bool contour=mode=="Nominal convex contour";QJsonObject defaults;
-    if(contour)defaults={{"stockWidth",maxX-minX+40},{"stockHeight",maxY-minY+40},{"thickness",10},{"diameter",10},{"safeZ",10},{"depth",3},{"stepDown",1},{"feed",200},{"plunge",100},{"rapid",1000},{"clockwise",true}};
+    const bool pocket=mode=="Nominal convex pocket",contour=mode=="Nominal convex contour";QJsonObject defaults;
+    if(contour||pocket)defaults={{"stockWidth",maxX-minX+40},{"stockHeight",maxY-minY+40},{"thickness",10},{"diameter",10},{"safeZ",10},{"depth",3},{"stepDown",1},{"feed",200},{"plunge",100},{"rapid",1000},{"clockwise",true}};
     else defaults={{"ax",20+(maxX-minX)/2},{"ay",0},{"bx",20+(maxX-minX)/2},{"by",maxY-minY+40},{"thickness",1.5},{"radius",1.5},{"k",.33},{"angle",90},{"minExtent",3},{"cutouts",QJsonArray{}}};
+    if(pocket)defaults.insert("stepover",2);
     const auto input=QInputDialog::getMultiLineText(this,"Planar engineering inputs",QString("Face vertices (local mm):\n%1\nEdit numeric JSON parameters. Bend cutouts are optional [x,y,radius] rows. Nominal planning only; no fixture, tooling or folded-solid simulation.").arg(rows.join('\n')),QString::fromUtf8(QJsonDocument(defaults).toJson(QJsonDocument::Indented)),&ok);if(!ok)return;
     if(input.size()>32768||document_.documentRevisionSerial()!=openedRevision){reportError("Planar worksheet","Inputs too large or scene changed.");return;}
     QJsonParseError parse;const auto parsed=QJsonDocument::fromJson(input.toUtf8(),&parse);const auto data=parsed.object();if(parse.error!=QJsonParseError::NoError||!parsed.isObject()||data.size()!=defaults.size()){reportError("Planar worksheet","Invalid input JSON or field inventory.");return;}
     for(auto it=defaults.constBegin();it!=defaults.constEnd();++it){const auto val=data.value(it.key());if((it.value().isDouble()&&(!val.isDouble()||!std::isfinite(val.toDouble())))||(it.value().isBool()&&!val.isBool())||(it.value().isArray()&&!val.isArray())){reportError("Planar worksheet","Missing or invalid parameter: "+it.key());return;}}
     auto n=[&](const char* key){return data.value(QString::fromLatin1(key)).toDouble();};std::string why;
-    if(contour){cad::planar60::Contour f;f.profile=points;f.stockWidth=n("stockWidth");f.stockHeight=n("stockHeight");f.thickness=n("thickness");f.diameter=n("diameter");f.safeZ=n("safeZ");f.depth=n("depth");f.stepDown=n("stepDown");f.feed=n("feed");f.plunge=n("plunge");f.rapid=n("rapid");f.clockwise=data.value("clockwise").toBool();cad::neutral49::Plan plan;
-        if(!cad::planar60::contour(f,&plan,&why)){reportError("Planar contour",QString::fromStdString(why));return;}
-        if(QMessageBox::question(this,"Unissued nominal contour",QString("%1 moves | %2 mm travel | %3 seconds ideal movement.\nLocal stock frame only; no toolholder/fixture/engagement verification. Export reviewed neutral CSV?").arg(static_cast<qulonglong>(plan.moves.size())).arg(plan.distance,0,'f',3).arg(plan.seconds,0,'f',3),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
-        auto path=QFileDialog::getSaveFileName(this,"Export nominal contour","convex-contour.csv","CSV (*.csv)");if(path.isEmpty())return;if(!path.endsWith(".csv",Qt::CaseInsensitive))path+=".csv";if(document_.documentRevisionSerial()!=openedRevision){reportError("Planar contour","Document changed; review again.");return;}
+    if(contour||pocket){cad::planar60::Contour f;f.profile=points;f.stockWidth=n("stockWidth");f.stockHeight=n("stockHeight");f.thickness=n("thickness");f.diameter=n("diameter");f.safeZ=n("safeZ");f.depth=n("depth");f.stepDown=n("stepDown");f.feed=n("feed");f.plunge=n("plunge");f.rapid=n("rapid");f.clockwise=data.value("clockwise").toBool();cad::neutral49::Plan plan;
+        if(!(pocket?cad::mechanical63::pocket({f,n("stepover")},&plan,&why):cad::planar60::contour(f,&plan,&why))){reportError("Planar contour",QString::fromStdString(why));return;}
+        if(QMessageBox::question(this,"Unissued nominal machining path",QString("%1 moves | %2 mm travel | %3 seconds ideal movement.\nLocal stock frame only; no toolholder/fixture/engagement verification. Pocket corners may retain stock; plunge suitability unverified. Export reviewed neutral CSV?").arg(static_cast<qulonglong>(plan.moves.size())).arg(plan.distance,0,'f',3).arg(plan.seconds,0,'f',3),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        auto path=QFileDialog::getSaveFileName(this,"Export nominal machining path",pocket?QStringLiteral("convex-pocket.csv"):QStringLiteral("convex-contour.csv"),"CSV (*.csv)");if(path.isEmpty())return;if(!path.endsWith(".csv",Qt::CaseInsensitive))path+=".csv";if(document_.documentRevisionSerial()!=openedRevision){reportError("Planar contour","Document changed; review again.");return;}
         QByteArray bytes("move,x_mm,y_mm,z_mm,rate_mm_min,status\n");for(const auto& m:plan.moves)bytes+=QString("%1,%2,%3,%4,%5,UNISSUED_NOMINAL\n").arg(QString::fromStdString(m.kind)).arg(m.x,0,'g',17).arg(m.y,0,'g',17).arg(m.z,0,'g',17).arg(m.rate,0,'g',17).toUtf8();if(!cad::package53::writeNew(path,bytes,&error))reportError("Planar contour",error);
     }else{cad::planar60::Bend f{{n("ax"),n("ay")},{n("bx"),n("by")},n("thickness"),n("radius"),n("k"),n("angle"),n("minExtent")};std::vector<cad::planar60::Hole> holes;const auto array=data.value("cutouts").toArray();if(array.size()>200){reportError("Bend band","Too many cutouts.");return;}for(const auto& item:array){const auto row=item.toArray();if(!item.isArray()||row.size()!=3||!row[0].isDouble()||!row[1].isDouble()||!row[2].isDouble()){reportError("Bend band","Cutout needs [x,y,radius].");return;}holes.push_back({{row[0].toDouble(),row[1].toDouble()},row[2].toDouble()});}cad::planar60::BendResult result;
         if(!cad::planar60::bend(points,holes,f,&result,&why)){reportError("Bend band",QString::fromStdString(why));return;}
         QMessageBox::information(this,"Unissued bend band",QString("Bend allowance: %1 mm\nCentre line length: %2 mm\nMaximum perpendicular flat extent beyond band on each side: %3 / %4 mm\nLine endpoints: (%5,%6) to (%7,%8)\nScreening only, not minimum local flange width, bend relief or fold certification.").arg(result.allowance,0,'f',4).arg(result.lineLength,0,'f',4).arg(result.sideA,0,'f',4).arg(result.sideB,0,'f',4).arg(result.start.x,0,'f',4).arg(result.start.y,0,'f',4).arg(result.end.x,0,'f',4).arg(result.end.y,0,'f',4));
     }
+}
+void MainWindow::rigidPattern64(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Rigid pattern","Select one independent solid.");return;}
+    const auto serial=document_.documentRevisionSerial();bool ok=false;
+    const auto text=QInputDialog::getMultiLineText(this,"Reviewed rigid placement pattern","First row: axis origin X,Y,Z. Second row: axis direction X,Y,Z. Remaining rows: angle (degrees), world translation X,Y,Z. Up to 32 copies.","0,0,0\n0,0,1\n45,100,0,0\n90,0,100,0",&ok);if(!ok)return;
+    if(text.size()>8192||serial!=document_.documentRevisionSerial()){reportError("Rigid pattern","Input too long or scene changed.");return;}
+    QVector<QVector<double>> rows;for(const auto& line:text.split('\n',Qt::SkipEmptyParts)){QVector<double> row;for(const auto& field:line.split(',')){bool valid=false;const double v=field.trimmed().toDouble(&valid);if(!valid||!std::isfinite(v)){reportError("Rigid pattern","Invalid numeric value.");return;}row.append(v);}rows.append(row);}
+    if(rows.size()<3){reportError("Rigid pattern","Missing origin, axis or placement rows.");return;}const auto origin=rows.takeFirst(),axis=rows.takeFirst();QString report,error;
+    if(!document_.reviewRigidPattern64(ids.first(),origin,axis,rows,false,&report,&error)){reportError("Rigid pattern",error);return;}
+    if(QMessageBox::question(this,"Review rigid pattern",report,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+    if(serial!=document_.documentRevisionSerial()||!document_.reviewRigidPattern64(ids.first(),origin,axis,rows,true,&report,&error)){reportError("Rigid pattern",error.isEmpty()?QStringLiteral("Scene changed; review again."):error);return;}refresh(true);
 }
 void MainWindow::explicitPattern60(){
     const auto ids=selectedIds();if(ids.size()!=1){reportError("Explicit pattern","Select one independent solid or free component.");return;}bool ok=false;const auto input=QInputDialog::getMultiLineText(this,"Explicit solid translation pattern","Enter one relative X,Y,Z vector per line (mm). Up to 32 copies, all reviewed for solid overlap.","100,0,0\n0,100,0\n100,100,0",&ok);if(!ok)return;
@@ -14296,13 +14633,23 @@ void MainWindow::explicitPattern60(){
     if(QMessageBox::question(this,"Review explicit pattern",report,QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
     if(rev!=document_.documentRevisionSerial()||!document_.reviewExplicitPattern60(ids.first(),offsets,true,&report,&error)){reportError("Explicit pattern",error.isEmpty()?QStringLiteral("Document changed; review again."):error);return;}refresh(true);
 }
-void MainWindow::multiLoopSketch60(){
-    bool ok=false;const auto text=QInputDialog::getMultiLineText(this,"Multi-loop sketch solid","Enter outer boundary first, then inner loops, separated by a line containing |. One X,Y pair per line (mm, XY plane). Result is a detached solid.","0,0\n60,0\n60,40\n0,40\n|\n10,10\n20,10\n20,20\n10,20\n|\n35,10\n45,10\n45,20\n35,20",&ok);if(!ok)return;
+void MainWindow::multiLoopSketch60(){multiLoopCoordinates70(false);}
+void MainWindow::createEditableMultiLoopCoordinates70(){multiLoopCoordinates70(true);}
+void MainWindow::multiLoopCoordinates70(bool editable){
+    const QString title=editable?QStringLiteral("Editable multi-loop coordinates"):QStringLiteral("Multi-loop sketch solid");
+    const auto serial=document_.documentRevisionSerial();
+    bool ok=false;const auto text=QInputDialog::getMultiLineText(this,title,QStringLiteral("Enter outer boundary first, then inner loops, separated by a line containing |. One X,Y pair per line (mm, XY plane). ")+(editable?QStringLiteral("All loops are saved as editable history."):QStringLiteral("Result is a detached solid.")),"0,0\n60,0\n60,40\n0,40\n|\n10,10\n20,10\n20,20\n10,20\n|\n35,10\n45,10\n45,20\n35,20",&ok);if(!ok)return;
     if(text.size()>40000){reportError("Multi-loop sketch","Input too long.");return;}QVector<cad::SketchModel> loops;QVector<QStringList> boundaries;
     for(const auto& group:text.split('|')){cad::SketchModel sketch;QStringList boundary;for(const auto& row:group.split('\n',Qt::SkipEmptyParts)){if(row.trimmed().isEmpty())continue;const auto cells=row.split(',');bool xok=false,yok=false;if(cells.size()!=2){reportError("Multi-loop sketch","Expected X,Y pairs.");return;}double x=cells[0].trimmed().toDouble(&xok),y=cells[1].trimmed().toDouble(&yok);if(!xok||!yok||!std::isfinite(x)||!std::isfinite(y)){reportError("Multi-loop sketch","Invalid coordinate.");return;}const auto id=QString("P%1").arg(boundary.size()+1);boundary<<id;sketch.points.append({id,x,y});cad::SketchConstraint fix;fix.type=cad::SketchConstraintType::FixedPoint;fix.pointA=id;fix.fixedX=x;fix.fixedY=y;sketch.constraints.append(fix);}
         if(boundary.size()<3||boundary.size()>64||loops.size()>=9){reportError("Multi-loop sketch","3–64 points per loop, up to nine loops.");return;}for(int i=0;i<boundary.size();++i)sketch.segments.append({QString("E%1").arg(i+1),boundary[i],boundary[(i+1)%boundary.size()]});loops.append(sketch);boundaries.append(boundary);}
-    const double depth=QInputDialog::getDouble(this,"Multi-loop sketch solid","Depth (mm)",10,.001,1e6,5,&ok);if(!ok)return;const cad::SketchPlane plane{};TopoDS_Shape preview;QString error;const auto rev=document_.documentRevisionSerial();if(!document_.buildMultiLoopSketch60(loops,boundaries,depth,plane,&preview,&error)){reportError("Multi-loop sketch",error);return;}
-    confirmPreview("Multi-loop sketch solid","Create reviewed independent solid? No live sketch history is stored.",preview,[this,loops,boundaries,depth,plane,rev]{QString error;if(!document_.commitMultiLoopSketch60(loops,boundaries,depth,plane,rev,&error)){reportError("Multi-loop sketch",error);return;}refresh(true);});
+    if(editable&&loops.size()<2){reportError(title,"Provide at least one inner loop.");return;}
+    const double depth=QInputDialog::getDouble(this,title,"Depth (mm)",10,.001,1e6,5,&ok);if(!ok)return;const cad::SketchPlane plane{};TopoDS_Shape preview;QString error;
+    if(serial!=document_.documentRevisionSerial()){reportError(title,"Document changed; restart review.");return;}
+    if(!document_.buildMultiLoopSketch60(loops,boundaries,depth,plane,&preview,&error)){reportError("Multi-loop sketch",error);return;}
+    confirmPreview(title,editable?QStringLiteral("Create persistent editable solid with all inner loops?"):QStringLiteral("Create reviewed independent solid? No live sketch history is stored."),preview,[this,loops,boundaries,depth,plane,serial,editable]{
+        QString issue;const bool success=editable?document_.commitEditableMultiLoop70(loops,boundaries,depth,plane,serial,&issue):document_.commitMultiLoopSketch60(loops,boundaries,depth,plane,serial,&issue);
+        if(!success){reportError("Multi-loop sketch",issue);return;}refresh(true);
+    });
 }
 void MainWindow::faceHoleBatch60(){
     const auto faces=viewport_->selectedFaceReferences();if(faces.size()!=1){reportError("Face hole batch","Select one planar face.");return;}
@@ -14314,6 +14661,26 @@ void MainWindow::faceHoleBatch60(){
     // No further state is modified until the geometry review and explicit Apply.
     TopoDS_Shape preview;QString error;const auto revision=document_.documentRevisionSerial();if(!document_.buildFaceHoleBatch60(ref,centers,diameter,depth,through,ligament,&preview,&error)){reportError("Face hole batch",error);return;}
     confirmPreview("Review face-normal hole batch",QString("Apply %1 holes in one reviewed transaction? Existing independent body identity is retained.").arg(centers.size()),preview,[this,ref,centers,diameter,depth,through,ligament,revision]{QString error;if(!document_.commitFaceHoleBatch60(ref,centers,diameter,depth,through,ligament,revision,&error)){reportError("Face hole batch",error);return;}refresh(true);});
+}
+void MainWindow::fastenerBatch63(){
+    const auto faces=viewport_->selectedFaceReferences();if(faces.size()!=1){reportError("Blind fastener batch","Select a single planar face on an independent solid.");return;}const auto ref=faces.first();const auto rev=document_.documentRevisionSerial();bool ok=false;
+    const auto input=QInputDialog::getMultiLineText(this,"Blind fastener batch","World X,Y,Z, drill diameter, blind depth, style (0 simple / 1 counterbore / 2 countersink), head diameter, recess depth or included angle. One fastener per line.","10,10,10,4,5,1,8,2",&ok);if(!ok)return;
+    if(input.size()>40000){reportError("Blind fastener batch","Input too long.");return;}QVector<QVector<double>> rows;
+    for(const auto& line:input.split('\n',Qt::SkipEmptyParts)){QVector<double> row;for(const auto& cell:line.split(',')){bool parsed=false;double value=cell.trimmed().toDouble(&parsed);if(!parsed||!std::isfinite(value)){reportError("Blind fastener batch","Invalid number.");return;}row.append(value);}if(row.size()!=8){reportError("Blind fastener batch","Each row needs eight numbers.");return;}rows.append(row);}
+    const double web=QInputDialog::getDouble(this,"Blind fastener batch","Minimum edge ligament and head-to-head web (mm)",1,0,10000,5,&ok);if(!ok)return;
+    TopoDS_Shape preview;QString error;if(rev!=document_.documentRevisionSerial()||!document_.buildFastenerBatch63(ref,rows,web,&preview,&error)){reportError("Blind fastener batch",error.isEmpty()?QStringLiteral("Scene changed."):error);return;}
+    confirmPreview("Review blind fasteners","Apply complete batch? Body identity is retained; no persistent fastener feature is stored.",preview,[this,ref,rows,web,rev]{QString error;if(!document_.commitFastenerBatch63(ref,rows,web,rev,&error)){reportError("Blind fastener batch",error);return;}refresh(true);});
+}
+void MainWindow::edgeFlange63(){
+    const auto faces=viewport_->selectedFaceReferences();if(faces.size()!=1){reportError("Edge flange","Select one convex straight-sided planar face.");return;}const auto ref=faces.first();const auto rev=document_.documentRevisionSerial();QVector<QVector<double>> outline;QString error;if(!document_.planarFaceOutline60(ref,&outline,&error)){reportError("Edge flange",error);return;}QStringList options;
+    for(int i=0;i<outline.size();++i){const auto a=outline[i],b=outline[(i+1)%outline.size()];options<<QString("%1: (%2,%3) to (%4,%5)").arg(i+1).arg(a[0]).arg(a[1]).arg(b[0]).arg(b[1]);}bool ok=false;
+    const auto selected=QInputDialog::getItem(this,"Edge flange","Select boundary edge in local face coordinates (mm). Fold is toward negative local plane normal.",options,0,false,&ok);if(!ok)return;const int edge=options.indexOf(selected)+1;
+    const double thickness=QInputDialog::getDouble(this,"Edge flange","Thickness (mm)",1.5,.01,100,4,&ok);if(!ok)return;
+    const double radius=QInputDialog::getDouble(this,"Edge flange","Inside radius (mm)",2,.01,1000,4,&ok);if(!ok)return;
+    const double length=QInputDialog::getDouble(this,"Edge flange","Straight tangent length (mm)",15,.01,10000,4,&ok);if(!ok)return;
+    const double angle=QInputDialog::getDouble(this,"Edge flange","Bend angle (degrees)",90,1,90,4,&ok);if(!ok)return;
+    TopoDS_Shape preview;if(rev!=document_.documentRevisionSerial()||!document_.buildEdgeFlange63(ref,edge,thickness,radius,length,angle,&preview,&error)){reportError("Edge flange",error.isEmpty()?QStringLiteral("Scene changed."):error);return;}
+    confirmPreview("Review detached edge flange","Creates a separate sheet solid from this face; original remains and may overlap the new blank. No persistent bend history, relief or flat pattern is generated.",preview,[this,ref,edge,thickness,radius,length,angle,rev]{QString error;if(!document_.commitEdgeFlange63(ref,edge,thickness,radius,length,angle,rev,&error)){reportError("Edge flange",error);return;}refresh(true);});
 }
 void MainWindow::revolveSelectedFace54(){
     const auto sections=viewport_->selectedFaceReferences();if(sections.size()!=1){reportError("Profile revolution","Switch to Select > Faces and select one planar face.");return;}
@@ -14426,4 +14793,212 @@ void MainWindow::detachExternalComponent62(){
     const auto ids=selectedIds();if(ids.size()!=1){reportError("External revision","Select one bound occurrence.");return;}const auto id=ids.first();const auto revision=document_.documentRevisionSerial();
     if(!confirmExternal62(this,"Detach ALL occurrences of this family from their external revision? Geometry, local component identity and placement are retained; future package adoption is disabled."))return;
     QString error;if(!document_.detachExternalComponentFamily62(id,revision,&error)){reportError("External revision",error);return;}refresh(true);
+}
+
+// Mega A pass 2: edit a set of sketch roots before rebuilding their shared
+// descendants. This deliberately does not commit intermediate root edits.
+void MainWindow::editSketchBatch69(){
+    const auto ids=selectedIds();const auto serial=document_.documentRevisionSerial();
+    if(ids.isEmpty()||ids.size()>16){reportError("Sketch batch","Select 1–16 editable sketch bodies in the browser.");return;}
+    QMap<QString,cad::SketchExtrusionRevision> edits;
+    for(const auto& id:ids){
+        const auto* part=document_.find(id);
+        if(!part||!part->hasConstrainedPolygonDefinition||part->geometryToken!=part->constrainedPolygonGeometryToken||!part->constrainedInnerLoops70.isEmpty()){reportError("Sketch batch","Select current single-profile sketches. Use Edit multi-loop sketch for bodies with separate inner outlines.");return;}
+        edits.insert(id,{part->constrainedPolygonSketch,part->constrainedPolygonBoundary,part->constrainedPolygonDepthMm,part->constrainedPolygonPlane});
+    }
+    for(const auto& id:ids){
+        if(serial!=document_.documentRevisionSerial()){reportError("Sketch batch","Document changed; start the review again.");return;}
+        const auto* part=document_.find(id);auto& edit=edits[id];
+        SketchCanvasDialog dialog(this);dialog.setWindowTitle("Batch sketch: "+part->name);
+        dialog.setSketch(edit.sketch,edit.boundaryPointIds,edit.depthMm,edit.plane);
+        if(dialog.exec()!=QDialog::Accepted)return;
+        edit={dialog.sketch(),dialog.boundary(),dialog.depth(),dialog.plane()};
+    }
+    if(serial!=document_.documentRevisionSerial()){reportError("Sketch batch","Document changed; start the review again.");return;}
+    cad::SketchBatchReviewSession session;QString error;
+    if(!cad::prepareReviewedSketchBatch(document_,edits,&session,&error)){reportError("Sketch batch",error);return;}
+    const auto data=QJsonDocument::fromJson(session.previewJson).object();
+    auto acknowledged=[&](const char* key){QStringList out;for(const auto& value:data.value(key).toArray())out<<value.toString();return out;};
+    auto lines=[&](const char* key){QStringList out;for(const auto& value:data.value(key).toArray()){
+        const auto text=value.toString();const auto* body=document_.find(text);out<< (body?body->name+" ["+text+"]":text);}
+        return out.isEmpty()?QStringLiteral("None"):out.join('\n');};
+    QDialog review(this);review.setWindowTitle("Review atomic sketch batch");review.resize(640,460);
+    auto* layout=new QVBoxLayout(&review);auto* text=new QPlainTextEdit(&review);text->setReadOnly(true);
+    text->setPlainText("All changed roots and linked descendants must rebuild before commit. No automatic drawing approval or assembly clearance certification.\n\nChanged bodies:\n"+lines("changed_bodies")+"\n\nNewly stale drawings:\n"+lines("newly_stale_sheets")+"\n\nNewly stale annotations:\n"+lines("newly_stale_annotations")+"\n\nAssembly review required:\n"+lines("assembly_members_requiring_review"));layout->addWidget(text);
+    auto* acknowledge=new QCheckBox("I acknowledge every listed drawing, annotation and assembly impact.",&review);layout->addWidget(acknowledge);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,&review);layout->addWidget(buttons);
+    buttons->button(QDialogButtonBox::Apply)->setEnabled(false);
+    connect(acknowledge,&QCheckBox::toggled,buttons->button(QDialogButtonBox::Apply),&QPushButton::setEnabled);
+    connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&review,&QDialog::accept);
+    connect(buttons,&QDialogButtonBox::rejected,&review,&QDialog::reject);
+    if(review.exec()!=QDialog::Accepted)return;
+    if(serial!=document_.documentRevisionSerial()){reportError("Sketch batch","Document changed after review.");return;}
+    cad::SketchBatchCommitReceipt receipt;
+    if(!cad::commitReviewedSketchBatch(document_,edits,session,acknowledged("newly_stale_sheets"),acknowledged("newly_stale_annotations"),acknowledged("assembly_members_requiring_review"),&receipt,&error)){reportError("Sketch batch",error);return;}
+    refresh(true);statusBar()->showMessage("Applied reviewed sketch batch in one undo step.",8000);
+}
+
+void MainWindow::multiLoopCanvas69(){
+    const auto serial=document_.documentRevisionSerial();bool accepted=false;
+    const int count=QInputDialog::getInt(this,"Multi-loop canvas","Number of inner cutout loops (1–8):",2,1,8,1,&accepted);if(!accepted)return;
+    QVector<cad::SketchModel> loops;QVector<QStringList> boundaries;
+    double depth=10;cad::SketchPlane plane;
+    for(int i=0;i<=count;++i){
+        SketchCanvasDialog canvas(this);canvas.setWindowTitle(i?QString("Cutout loop %1 of %2 — retain outer datum and depth").arg(i).arg(count):QStringLiteral("Outer loop — set shared datum and depth"));
+        if(i)canvas.setSketch({}, {},depth,plane);
+        if(canvas.exec()!=QDialog::Accepted)return;
+        if(serial!=document_.documentRevisionSerial()){reportError("Multi-loop canvas","Document changed; review again.");return;}
+        if(!i){depth=canvas.depth();plane=canvas.plane();}
+        else if(depth!=canvas.depth()||cad::sketchPlaneToJson(plane)!=cad::sketchPlaneToJson(canvas.plane())){reportError("Multi-loop canvas","Every cutout must use the outer loop datum and depth.");return;}
+        loops.append(canvas.sketch());boundaries.append(canvas.boundary());
+    }
+    TopoDS_Shape preview;QString error;
+    if(!document_.buildMultiLoopSketch60(loops,boundaries,depth,plane,&preview,&error)){reportError("Multi-loop canvas",error);return;}
+    confirmPreview("Review mixed multi-loop solid","Create editable solid with persistent outer and inner sketches? Each separate inner outline must have positive clearance.",preview,[this,loops,boundaries,depth,plane,serial]{
+        QString issue;if(!document_.commitEditableMultiLoop70(loops,boundaries,depth,plane,serial,&issue)){reportError("Multi-loop canvas",issue);return;}refresh(true);
+    });
+}
+
+void MainWindow::editMultiLoop70(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Multi-loop history","Select one editable multi-loop solid.");return;}
+    const auto id=ids.first();const auto* part=document_.find(id);const auto serial=document_.documentRevisionSerial();
+    if(!part||!part->hasConstrainedPolygonDefinition||part->constrainedPolygonGeometryToken!=part->geometryToken){reportError("Multi-loop history","Select a current persisted constrained sketch; direct edits can invalidate history.");return;}
+    const bool componentSource=!part->componentDefinitionId.isEmpty();
+    if(componentSource&&QMessageBox::question(this,"In-context component editing","Rebuild this untransformed definition source and all compatible occurrences together? Jointed families require idle cylindrical witnesses and strict static fit review. External and mixed pattern families are blocked.",QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
+    if(serial!=document_.documentRevisionSerial()){reportError("Multi-loop history","Document changed; restart review.");return;}
+    QVector<cad::SketchModel> loops{part->constrainedPolygonSketch};loops+=part->constrainedInnerLoops70;
+    QVector<QStringList> boundaries{part->constrainedPolygonBoundary};boundaries+=part->constrainedInnerBoundaries70;
+    double depth=part->constrainedPolygonDepthMm;auto plane=part->constrainedPolygonPlane;
+    // Keep the old sequential workflow as the default, with explicit optional
+    // structural changes rather than changing the meaning of accepting a sketch.
+    const auto layoutChoice=QMessageBox::question(this,"Manage cutout loops","Add or remove saved inner outlines before editing?",QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,QMessageBox::No);
+    if(layoutChoice==QMessageBox::Cancel)return;
+    if(layoutChoice==QMessageBox::Yes){
+        QDialog manage(this);manage.setWindowTitle("Manage inner outlines");auto* layout=new QVBoxLayout(&manage);
+        auto* list=new QListWidget(&manage);list->setObjectName("A4CutoutList");layout->addWidget(list);
+        auto update=[&]{list->clear();for(int i=1;i<loops.size();++i)list->addItem(QString("Cutout %1 (%2)").arg(i).arg(boundaries[i].isEmpty()?QStringLiteral("new"):QStringLiteral("saved")));};update();
+        auto* add=new QPushButton("Add inner outline",&manage);auto* remove=new QPushButton("Remove selected outline",&manage);layout->addWidget(add);layout->addWidget(remove);
+        connect(add,&QPushButton::clicked,&manage,[&]{if(loops.size()<9){loops.append(cad::SketchModel{});boundaries.append(QStringList{});update();list->setCurrentRow(list->count()-1);}});
+        connect(remove,&QPushButton::clicked,&manage,[&]{const int row=list->currentRow();if(row>=0){loops.removeAt(row+1);boundaries.removeAt(row+1);update();}});
+        auto* done=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&manage);layout->addWidget(done);connect(done,&QDialogButtonBox::accepted,&manage,&QDialog::accept);connect(done,&QDialogButtonBox::rejected,&manage,&QDialog::reject);
+        if(manage.exec()!=QDialog::Accepted)return;
+    }
+    for(int i=0;i<loops.size();++i){
+        SketchCanvasDialog canvas(this);canvas.setWindowTitle(i?QString("Edit cutout %1 of %2 — shared datum and depth").arg(i).arg(loops.size()-1):QStringLiteral("Edit outer profile and shared datum"));
+        canvas.setSketch(loops[i],boundaries[i],depth,plane);
+        if(canvas.exec()!=QDialog::Accepted)return;
+        if(serial!=document_.documentRevisionSerial()){reportError("Multi-loop history","Document changed; restart review.");return;}
+        if(!i){depth=canvas.depth();plane=canvas.plane();}
+        else if(depth!=canvas.depth()||cad::sketchPlaneToJson(plane)!=cad::sketchPlaneToJson(canvas.plane())){reportError("Multi-loop history","Every cutout must use the outer profile datum and depth.");return;}
+        loops[i]=canvas.sketch();boundaries[i]=canvas.boundary();
+    }
+    TopoDS_Shape preview;QStringList affected,sheets;QString error,drawingReport;
+    // Advanced route operates on one staged scene, including any manual
+    // topology choices. It does not replay new traversal indices in a later build.
+    const auto advanced=componentSource?QMessageBox::Yes:QMessageBox::question(this,"Coordinated engineering review","Resolve changed downstream topology references and optionally validate assembly fit in the same transaction?",QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,QMessageBox::No);
+    if(advanced==QMessageBox::Cancel)return;
+    if(advanced==QMessageBox::Yes){
+        const auto repair=QMessageBox::question(this,"Drawing repair","Attempt repair of every affected drawing? Stale GD&T or issued sheets may block the transaction.",QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,QMessageBox::No);
+        if(repair==QMessageBox::Cancel)return;
+        QStringList fitIds;double clearance=0;bool strict=false;
+        const auto fit=QMessageBox::question(this,"Assembly fit","Check all visible solids (2–32) in the staged geometry before commit? Hidden construction tools and surfaces are excluded.",QMessageBox::Yes|QMessageBox::No|QMessageBox::Cancel,QMessageBox::No);
+        if(fit==QMessageBox::Cancel)return;
+        if(fit==QMessageBox::Yes){
+            for(const auto& body:document_.parts())if(!body.isSurfaceBody&&!body.shape.IsNull())fitIds.append(body.id);
+            if(fitIds.size()<2||fitIds.size()>32){reportError("Assembly fit","The solid count (including hidden fixtures) must be 2–32.");return;}
+            bool ok=false;clearance=QInputDialog::getDouble(this,"Assembly fit","Minimum clearance (mm):",0,0,1000000,4,&ok);if(!ok)return;
+            strict=QMessageBox::question(this,"Assembly fit","Reject the entire edit for interference or insufficient clearance?",QMessageBox::Yes|QMessageBox::No,QMessageBox::Yes)==QMessageBox::Yes;
+        }
+        cad::SceneDocument::StagedTopologySelector71 select=[&](const QString& owner,const cad::Part& source,bool face,int oldIndex)->int{
+            if(serial!=document_.documentRevisionSerial())return 0;
+            QStringList choices;QVector<int> indices;int index=0;
+            for(TopExp_Explorer it(source.shape,face?TopAbs_FACE:TopAbs_EDGE);it.More();it.Next()){
+                if(++index>256){reportError("Staged topology","More than 256 traversal entries; cannot safely enumerate.");return 0;}
+                GProp_GProps props;if(face){const auto f=TopoDS::Face(it.Current());const auto kind=BRepAdaptor_Surface(f,true).GetType();if(kind!=(oldIndex==0?GeomAbs_Cylinder:GeomAbs_Plane))continue;BRepGProp::SurfaceProperties(f,props);}else BRepGProp::LinearProperties(it.Current(),props);
+                const auto p=props.CentreOfMass();if(!std::isfinite(props.Mass())||props.Mass()<=0)continue;
+                choices<<QString("%1 | %2 %3 | centre (%4, %5, %6)").arg(index).arg(props.Mass(),0,'g',9).arg(face?QStringLiteral("mm²"):QStringLiteral("mm")).arg(p.X(),0,'g',8).arg(p.Y(),0,'g',8).arg(p.Z(),0,'g',8);if(face&&oldIndex==0){const auto c=BRepAdaptor_Surface(TopoDS::Face(it.Current()),true).Cylinder();choices.last()+=QString(" | radius %1 mm").arg(c.Radius(),0,'g',9);}indices.append(index);
+            }
+            if(choices.isEmpty())return 0;
+            const auto* dependent=document_.find(owner);bool ok=false;
+            const auto chosen=QInputDialog::getItem(this,"Staged topology replacement",oldIndex==0?QString("%1 requires a replacement cylindrical joint witness on %2. Choose a cylinder; both endpoints must be coaxial, and a changed axis requires zero pose. Strict fit review follows.").arg(dependent?dependent->name:owner,source.name):oldIndex==-1?QString("%1 requires a replacement rigid plane on %2. Choose a face coplanar with the paired endpoint; strict fit review follows.").arg(dependent?dependent->name:owner,source.name):QString("%1 requires replacement of %2 %3 on %4. Choose from the rebuilt geometry; old indices are not reused automatically.").arg(dependent?dependent->name:owner,face?QStringLiteral("face"):QStringLiteral("edge")).arg(oldIndex).arg(source.name),choices,0,false,&ok);
+            return ok?indices.value(choices.indexOf(chosen),0):0;
+        };
+        cad::SceneDocument::StagedMultiLoopApproval71 approve=[&](const TopoDS_Shape& staged,const QStringList& changed,const QStringList& drawings,const QString& report){
+            QStringList names;for(const auto& changedId:changed){const auto* body=document_.find(changedId);names.append(body?body->name:changedId);}
+            viewport_->showPreviewShape(staged);QDialog review(this);review.setWindowTitle("Approve coordinated engineering edit");review.resize(740,520);auto* layout=new QVBoxLayout(&review);auto* summary=new QPlainTextEdit(&review);summary->setReadOnly(true);summary->setPlainText(QStringLiteral("Rebuilt bodies:\n")+names.join("\n")+QString("\nAffected drawing owners: %1\n").arg(drawings.size())+report+QStringLiteral("\nStatic fit is not a swept-motion guarantee. Affected saved cylindrical and rigid plane witnesses are checked separately."));layout->addWidget(summary);auto* buttons=new QDialogButtonBox(QDialogButtonBox::Apply|QDialogButtonBox::Cancel,&review);layout->addWidget(buttons);connect(buttons->button(QDialogButtonBox::Apply),&QPushButton::clicked,&review,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&review,&QDialog::reject);const bool accepted=review.exec()==QDialog::Accepted;viewport_->clearPreviewShape();return accepted;
+        };
+        if(!document_.reviewEditableMultiLoop70(id,loops,boundaries,depth,plane,serial,true,&preview,&affected,&error,{},&sheets,&drawingReport,select,approve,repair==QMessageBox::Yes,fitIds,clearance,strict,componentSource)){reportError("Coordinated engineering review",error);return;}refresh(true);return;
+    }
+    if(!document_.reviewEditableMultiLoop70(id,loops,boundaries,depth,plane,serial,false,&preview,&affected,&error,{},&sheets)){reportError("Multi-loop history",error);return;}
+    if(affected.isEmpty()){statusBar()->showMessage("No multi-loop geometry changes.",5000);return;}
+    QStringList names,sheetNames,repairOwners;
+    for(const auto& changed:affected){const auto* body=document_.find(changed);names.append(body?body->name:changed);}
+    for(const auto& sheet:sheets){const auto* body=document_.find(sheet);sheetNames.append(body?body->name:sheet);}
+    if(!sheets.isEmpty()&&sheets.size()<=12&&QMessageBox::question(this,"Affected drawings",
+        QStringLiteral("Attempt witnessed edge repair and unissued drawing refresh for these affected sheets in the same transaction? Existing stale references may also require review. Stale GD&T or an ambiguous witness blocks the combined operation.\n")+sheetNames.join("\n"),
+        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes){
+        repairOwners=sheets;
+        if(!document_.reviewEditableMultiLoop70(id,loops,boundaries,depth,plane,serial,false,&preview,&affected,&error,repairOwners,nullptr,&drawingReport)){reportError("Combined geometry and drawing review",error);return;}
+    }
+    QString message=QStringLiteral("Rebuild these bodies in one undo operation:\n")+names.join("\n");
+    if(!sheetNames.isEmpty())message+=QStringLiteral("\nAffected drawing sheets:\n")+sheetNames.join("\n");
+    message+=repairOwners.isEmpty()?QStringLiteral("\nDrawing revisions remain subject to separate review."):QStringLiteral("\n")+drawingReport;
+    message+=QStringLiteral("\nAssembly constraints and manufacturing approval still require independent review.");
+    confirmPreview("Review multi-loop history",message,preview,[this,id,loops,boundaries,depth,plane,serial,repairOwners]{
+        TopoDS_Shape result;QStringList affected;QString issue;
+        if(!document_.reviewEditableMultiLoop70(id,loops,boundaries,depth,plane,serial,true,&result,&affected,&issue,repairOwners)){reportError("Multi-loop history",issue);return;}refresh(true);
+    });
+}
+
+
+// Explicit replacement of exact current topology references. Never adopt an
+// old face/edge index on a new revision without a human-selected replacement.
+void MainWindow::rebindTrackedProfile69(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Replace profile references","Select exactly one tracked result.");return;}
+    const auto id=ids.first();const auto* owner=document_.find(id);const auto serial=document_.documentRevisionSerial();
+    if(!owner||owner->profileFeature61.isEmpty()){reportError("Replace profile references","Select a tracked profile result.");return;}
+    cad::ProfileSolidRequest54 request;QString token,error;
+    if(!cad::profile61::decode(owner->profileFeature61,id,&token,&request,&error)){reportError("Replace profile references",error);return;}
+    QDialog dialog(this);dialog.setWindowTitle("Replace tracked profile references");dialog.resize(720,440);
+    auto* layout=new QVBoxLayout(&dialog);auto* note=new QLabel("Select a row and choose an exact current replacement. Old indices are never automatically reused on a different revision. Review all replacements together before committing.",&dialog);note->setWordWrap(true);layout->addWidget(note);
+    auto* list=new QListWidget(&dialog);list->setObjectName("A2ProfileReferences");layout->addWidget(list);
+    const int faces=static_cast<int>(request.sections.size()),edges=static_cast<int>(request.path.size());
+    const bool target=request.resultMode!=cad::ProfileResult54::NewBody;
+    auto populate=[&](){const int previous=list->currentRow();list->clear();
+        auto add=[&](QString role,const QString& body,const QString& saved,int index){const auto* part=document_.find(body);list->addItem(role+" | "+(part?part->name:body)+(index?QString(" | index %1").arg(index):QString())+" | "+(part&&part->geometryToken==saved?QStringLiteral("current"):QStringLiteral("STALE / missing"))+" | "+saved);};
+        for(int i=0;i<faces;++i){const auto& ref=request.sections[i];add(QString("Section %1").arg(i+1),ref.partId,ref.geometryToken,ref.faceIndex);}
+        for(int i=0;i<edges;++i){const auto& ref=request.path[i];add(QString("Path edge %1").arg(i+1),ref.partId,ref.geometryToken,ref.edgeIndex);}
+        if(target)add("Boolean target",request.targetId,request.targetToken,0);list->setCurrentRow(std::max(0,previous));};populate();
+    auto* replace=new QPushButton("Choose exact replacement...",&dialog);replace->setObjectName("A2ChooseReplacement");layout->addWidget(replace);
+    connect(replace,&QPushButton::clicked,&dialog,[&]{
+        if(serial!=document_.documentRevisionSerial()){dialog.reject();return;}
+        const int row=list->currentRow();if(row<0)return;const bool face=row<faces,edge=row>=faces&&row<faces+edges;
+        if(face&&!request.innerLoopOrder.isEmpty()){reportError("Replace profile references","This loft has explicit bore correspondence. Use the expert definition editor to review replacement face and inner-loop permutation together.");return;}
+        QStringList names,bodyIds;for(const auto& part:document_.parts())if(part.id!=id&&!part.shape.IsNull()&&((face||edge)||!part.isSurfaceBody)){names<<part.name+" ["+part.id+"]";bodyIds<<part.id;}
+        if(names.isEmpty()){reportError("Replace profile references","No eligible source bodies.");return;}
+        bool ok=false;const auto chosen=QInputDialog::getItem(&dialog,"Replacement source","Current source body:",names,0,false,&ok);if(!ok)return;
+        const auto* part=document_.find(bodyIds[names.indexOf(chosen)]);if(!part)return;
+        if(!face&&!edge){request.targetId=part->id;request.targetToken=part->geometryToken;populate();return;}
+        try{
+            QStringList options;QVector<int> indices;int index=0;
+            for(TopExp_Explorer it(part->shape,face?TopAbs_FACE:TopAbs_EDGE);it.More();it.Next()){
+                if(++index>256){reportError("Replace profile references","Source has more than 256 traversal entries; use the expert exact-reference editor.");return;}
+                GProp_GProps props;
+                if(face){const auto f=TopoDS::Face(it.Current());if(BRepAdaptor_Surface(f,true).GetType()!=GeomAbs_Plane)continue;BRepGProp::SurfaceProperties(f,props);}
+                else BRepGProp::LinearProperties(it.Current(),props);
+                const auto p=props.CentreOfMass();if(!std::isfinite(props.Mass())||props.Mass()<=0||!std::isfinite(p.X())||!std::isfinite(p.Y())||!std::isfinite(p.Z()))continue;
+                options<<QString("%1 | %2 %3 | centre (%4, %5, %6)").arg(index).arg(props.Mass(),0,'g',9).arg(face?QStringLiteral("mm²"):QStringLiteral("mm")).arg(p.X(),0,'g',8).arg(p.Y(),0,'g',8).arg(p.Z(),0,'g',8);indices.append(index);
+            }
+            if(options.isEmpty()){reportError("Replace profile references","No eligible topology entries.");return;}
+            const auto selection=QInputDialog::getItem(&dialog,"Exact topology replacement","Choose current traversal entry (measurements are identification aids, not proof of equivalence):",options,0,false,&ok);if(!ok)return;
+            const int n=indices[options.indexOf(selection)];
+            if(face)request.sections[row]={part->id,part->geometryToken,n};else request.path[row-faces]={part->id,part->geometryToken,n};
+            populate();
+        }catch(const Standard_Failure& e){reportError("Replace profile references",QString::fromUtf8(e.what()));}
+    });
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&dialog);layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::accepted,&dialog,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    if(dialog.exec()!=QDialog::Accepted)return;
+    TopoDS_Shape preview;if(!document_.reviewTrackedProfile61(id,request,serial,false,&preview,&error)){reportError("Replace profile references",error);return;}
+    confirmPreview("Review exact reference replacements","Confirm this geometry and all manually chosen references. Linked descendants must rebuild; existing drawings may become stale. Lofts with explicit bore correspondence require the expert editor for section replacement.",preview,[this,id,request,serial]{QString issue;if(!document_.reviewTrackedProfile61(id,request,serial,true,nullptr,&issue)){reportError("Replace profile references",issue);return;}refresh(true);});
 }

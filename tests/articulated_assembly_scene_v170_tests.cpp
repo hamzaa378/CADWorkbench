@@ -34,6 +34,8 @@
 #include <QCoreApplication>
 #include <QTemporaryDir>
 #include <QFile>
+#include <QDir>
+#include <QtGlobal>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -43,6 +45,39 @@
 namespace {
 int checks=0;
 void check(bool ok,const char* why){++checks;if(!ok)throw std::runtime_error(why);}
+// Optional test-only fixture output, requested only by the isolated S65 gate.
+// The fixture is saved by the same native document writer used by the application.
+void exportUiFixture65(cad::SceneDocument& doc,const QString& name,const cad::ProfileSolidRequest54& request){
+    const auto directory=qEnvironmentVariable("CADWORKBENCH_S65_FIXTURE_DIR");
+    if(directory.isEmpty())return;
+    QDir dir(directory);QString error;
+    check(dir.exists(),"S65 fixture directory missing");
+    const auto scene=dir.filePath(name+".cadscene"),recipe=dir.filePath(name+".json");
+    check(!QFile::exists(scene)&&!QFile::exists(recipe),"S65 fixture refuses overwrite");
+    check(doc.saveAs(scene,&error),"S65 native UI fixture save");
+    cad::SceneDocument reopened;check(reopened.load(scene,&error),"S65 UI fixture reopen");
+    TopoDS_Shape shape;check(reopened.buildProfileSolid54(request,&shape,&error),"S65 recipe fixture remains valid after reopen");
+    const auto bytes=QJsonDocument(cad::profile60::encode(request)).toJson(QJsonDocument::Indented);
+    QFile file(recipe);check(file.open(QIODevice::WriteOnly|QIODevice::NewOnly)&&file.write(bytes)==bytes.size(),"S65 write UI recipe fixture");
+    file.close();
+}
+// These fixtures are emitted only by the real native CTest writer.
+void exportAbFixture77(cad::SceneDocument& doc,const QString& name,QJsonObject metadata){
+    const auto directory=qEnvironmentVariable("CADWORKBENCH_AB_FIXTURE_DIR");if(directory.isEmpty())return;
+    QDir dir(directory);QString error;check(dir.exists(),"AB fixture directory missing");
+    const auto scene=dir.filePath(name+".cadscene"),info=dir.filePath(name+".json");
+    check(!QFile::exists(scene)&&!QFile::exists(info),"AB fixture refuses overwrite");
+    check(doc.saveAs(scene,&error),"AB native fixture save");cad::SceneDocument loaded;
+    check(loaded.load(scene,&error)&&loaded.parts().size()==doc.parts().size(),"AB native fixture reopen");
+    metadata.insert("count",int(doc.parts().size()));const auto bytes=QJsonDocument(metadata).toJson(QJsonDocument::Indented);
+    QFile file(info);check(file.open(QIODevice::WriteOnly|QIODevice::NewOnly)&&file.write(bytes)==bytes.size(),"AB metadata write");
+}
+void boundaryFixture77(){
+    cad::SceneDocument d;QString error;
+    const auto face=BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0,0,0),gp_Dir(0,0,1)),0,60,0,40).Face();
+    check(d.addSurfaceBody("QA boundary face",face,&error),"AB boundary source");
+    exportAbFixture77(d,"indexed_boundary",{{"indices","1,2,3,4"}});
+}
 void robotArm34(){
     cad::SceneDocument d;QString error,report;QStringList scope;
     check(!d.createRobotArm34({180,150,36,24,12},&error)&&d.parts().isEmpty()&&!d.canUndo(),"invalid starter changed empty document");
@@ -310,6 +345,9 @@ void assemblyComposition47(){
     auto body=[&](SceneDocument& doc,const QString& name,double x){check(doc.addPrimitive(Primitive::Box,{5,5,5},&issue),"composition box");auto id=doc.parts().last().id;check(doc.makeComponent(id,name,&issue)&&doc.translate(id,x,0,0,&issue),"composition placement");return id;};
     const auto base=body(src,"Source base",0),slide=body(src,"Source slide",30);check(src.addPrismaticJoint(base,slide,1,0,0,-10,100,&issue)&&src.setJointMotionKeyframes(slide,{{0,0},{2,20}},&issue),"source motion");
     const auto fixed=body(dst,"Destination base",0),drive=body(dst,"Drive",30);check(dst.addRevoluteJoint(fixed,drive,30,0,0,0,0,1,-180,180,&issue)&&dst.setJointMotionKeyframes(drive,{{0,0},{2,30}},&issue),"destination motion");
+    const auto adaptiveRevision=src.documentRevisionSerial();QString adaptive="unchanged";
+    check(src.reviewAdaptiveMotionClearance75(0,2,3,9,0,1,&adaptive,&issue)&&adaptive.contains("Adaptive all-solid review")&&adaptive.contains("no continuous clearance proof")&&src.documentRevisionSerial()==adaptiveRevision,"B4 adaptive ordinary scan read-only");
+    const auto oldAdaptive=adaptive;check(!src.reviewAdaptiveMotionClearance75(0,2,3,2,0,1,&adaptive,&issue)&&adaptive==oldAdaptive,"B4 invalid adaptive budget leaves report unchanged");
     const auto srcRevision=src.documentRevisionSerial(),before=dst.documentRevisionSerial();
     check(!dst.insertAssemblySnapshot47(src,"Collision",0,0,0,0,true,&report,&issue)&&dst.documentRevisionSerial()==before&&dst.parts().size()==2,"overlap rejects entire module");
     check(dst.insertAssemblySnapshot47(src,"Feeder",0,100,0,90,false,&report,&issue)&&dst.documentRevisionSerial()==before&&dst.parts().size()==2,"snapshot preview read only");
@@ -344,6 +382,20 @@ void assemblyComposition47(){
     check(sameTracks(loaded.find(drive)->jointMotionKeyframes,savedDrive)&&sameTracks(loaded.find(ic)->jointMotionKeyframes,savedFollower),"S50 linked pose leaves saved tracks untouched");
     check(loaded.undo()&&loaded.find(ic)->jointTranslationMm==15&&loaded.redo()&&loaded.find(ic)->jointTranslationMm==20,"S50 linked pose undo redo");
     check(loaded.saveAs(dir.filePath("linked50.cadscene"),&issue),"S50 linked pose save");SceneDocument linkedReopen;check(linkedReopen.load(dir.filePath("linked50.cadscene"),&issue)&&linkedReopen.find(ic)->jointTranslationMm==20&&sameTracks(linkedReopen.find(ic)->jointMotionKeyframes,savedFollower),"S50 linked pose reopen");
+    // S64 project-scoped links: stored definitions, not an always-active solver.
+    const auto motionSerial=linkedReopen.documentRevisionSerial();QVector<SceneDocument::TrackRatio47> restored;
+    auto cyclic=anchored;cyclic.append({ic,drive,2,true,0,0});
+    check(!linkedReopen.storeMotionLinks64(cyclic,&issue)&&linkedReopen.documentRevisionSerial()==motionSerial,"S64 cyclic project motion rejected");
+    check(linkedReopen.storeMotionLinks64(anchored,&issue)&&linkedReopen.readMotionLinks64(&restored,&issue)&&restored.size()==1&&restored[0].ratio==.5,"S64 store project motion");
+    check(linkedReopen.undo()&&!linkedReopen.hasMotionLinks64()&&linkedReopen.redo()&&linkedReopen.hasMotionLinks64(),"S64 project motion undo redo");
+    auto motionPath=dir.filePath("motion64.cadscene");check(linkedReopen.saveAs(motionPath,&issue),"S64 save project links");SceneDocument reopenedMotion;
+    check(reopenedMotion.load(motionPath,&issue)&&reopenedMotion.readMotionLinks64(&restored,&issue),"S64 reopen project links");
+    check(reopenedMotion.reviewLinkedPose50(restored,{{drive,42}},true,&report,&issue)&&std::abs(reopenedMotion.find(ic)->jointTranslationMm-21)<1e-8,"S64 apply saved linked pose");
+    reopenedMotion.clearMotionLinks64();check(!reopenedMotion.hasMotionLinks64()&&reopenedMotion.undo()&&reopenedMotion.hasMotionLinks64(),"S64 clear links undo");
+    SceneDocument pattern;check(pattern.addPrimitive(Primitive::Box,{5,5,5},&issue),"S64 pattern source");const auto patternId=pattern.parts().first().id;const auto patternSerial=pattern.documentRevisionSerial();
+    check(!pattern.reviewRigidPattern64(patternId,{0,0,0},{0,0,1},{{0,1,0,0}},true,&report,&issue)&&pattern.documentRevisionSerial()==patternSerial,"S64 rigid pattern overlap rollback");
+    check(pattern.reviewRigidPattern64(patternId,{0,0,0},{0,0,1},{{30,30,0,0},{-60,0,30,0}},false,&report,&issue)&&pattern.parts().size()==1,"S64 rigid pattern preview");
+    check(pattern.reviewRigidPattern64(patternId,{0,0,0},{0,0,1},{{30,30,0,0},{-60,0,30,0}},true,&report,&issue)&&pattern.parts().size()==3&&pattern.undo()&&pattern.parts().size()==1&&pattern.redo()&&pattern.parts().size()==3,"S64 rigid pattern atomic undo redo");
     // Real industrial composition: original conveyor keeps stock receipts;
     // imported robot retains tree motion but intentionally loses its source recipe.
     SceneDocument conveyor,robot;conveyor46::Input input;check(conveyor.createConveyorMachine46(input,true,&report,&issue),"cell conveyor");check(robot.createIndustrialRobot38({200,180,.1},"Robot",&report,&issue),"cell robot");
@@ -522,11 +574,13 @@ void profileClosure55(){
     req={};req.operation=ProfileOperation54::Loft;for(const auto& part:hollow.parts())req.sections.append({part.id,part.geometryToken,1});
     const double expected=10*std::acos(-1.0)*(100+80+64-16-12-9);
     check(hollow.buildProfileSolid54(req,&output,&error)&&std::abs(volume(output)-expected)<1e-3,"S55 hollow frustum volume");
+    exportUiFixture65(hollow,"hollow_loft",req);
     SceneDocument ring;
     check(ring.addSurfaceBody("Profile",BRepBuilderAPI_MakeFace(circle(gp_Pnt(20,0,0),gp_Dir(0,1,0),2)).Face(),&error)&&ring.addSurfaceBody("Path",BRepBuilderAPI_MakeFace(circle(gp_Pnt(0,0,0),gp_Dir(0,0,1),20)).Face(),&error),"S55 closed ring fixtures");
     const auto profile=ring.parts()[0],path=ring.parts()[1];req={};req.operation=ProfileOperation54::Sweep;req.sections={{profile.id,profile.geometryToken,1}};req.path={{path.id,path.geometryToken,1}};
     check(!ring.buildProfileSolid54(req,&output,&error),"S55 closure opt in required");req.allowClosedPath=true;
     check(ring.buildProfileSolid54(req,&output,&error)&&std::abs(volume(output)-160*std::acos(-1.0)*std::acos(-1.0))<1e-3,"S55 closed ring sweep");
+    exportUiFixture65(ring,"closed_sweep",req);
 }
 
 void engineering60(){
@@ -540,9 +594,145 @@ void engineering60(){
     auto rectangle=[](double x,double y,double w,double h){SketchModel m;QStringList ids;const QVector<QVector<double>> coords={{x,y},{x+w,y},{x+w,y+h},{x,y+h}};for(int i=0;i<4;++i){auto id=QString("P%1").arg(i);ids<<id;m.points.append({id,coords[i][0],coords[i][1]});SketchConstraint c;c.type=SketchConstraintType::FixedPoint;c.pointA=id;c.fixedX=coords[i][0];c.fixedY=coords[i][1];m.constraints.append(c);}for(int i=0;i<4;++i)m.segments.append({QString("E%1").arg(i),ids[i],ids[(i+1)%4]});return m;};
     QVector<SketchModel> loops={rectangle(0,0,40,30),rectangle(5,5,5,5),rectangle(20,10,10,10)};QStringList ids={"P0","P1","P2","P3"};QVector<QStringList> boundaries={ids,ids,ids};SketchPlane plane{};
     check(d.buildMultiLoopSketch60(loops,boundaries,10,plane,&output,&error)&&std::abs(volume(output)-10750)<1e-3,"S60 two sketch cutouts");loops[2]=rectangle(3,3,5,5);check(!d.buildMultiLoopSketch60(loops,boundaries,10,plane,&output,&error),"S60 crossing sketch cutouts rejected");
+    loops[1]=rectangle(0,5,5,5);loops[2]=rectangle(20,10,10,10);
+    check(!d.buildMultiLoopSketch60(loops,boundaries,10,plane,&output,&error),"A2 touching outer loop rejected");
+    loops[1]=rectangle(5,5,5,5);loops[2]=rectangle(10,5,5,5);
+    check(!d.buildMultiLoopSketch60(loops,boundaries,10,plane,&output,&error),"A2 touching prior hole rejected");
+    loops[2]=rectangle(10.01,5,5,5);
+    check(d.buildMultiLoopSketch60(loops,boundaries,10,plane,&output,&error),"A2 positive web accepted");
+    SceneDocument placed;SketchPlane datum;datum.originX=30;datum.originZ=50;datum.normalX=1;datum.normalZ=0;datum.twistDegrees=20;
+    auto sketch=rectangle(0,0,20,10);
+    check(placed.addConstrainedPolygonExtrusion(sketch,ids,5,&error,datum),"A2 non-XY sketch");
+    const auto placedId=placed.parts().first().id;const auto savedDatum=sketchPlaneToJson(datum);const auto savedToken=placed.parts().first().geometryToken;
+    check(placed.updateConstrainedPolygonExtrusion(placedId,sketch,ids,5,&error)&&placed.find(placedId)->geometryToken==savedToken,"A2 unchanged numeric edit preserves geometry token");
+    check(placed.updateConstrainedPolygonExtrusion(placedId,sketch,ids,8,&error)&&sketchPlaneToJson(placed.find(placedId)->constrainedPolygonPlane)==savedDatum&&std::abs(volume(placed.find(placedId)->shape)-1600)<1e-4,"A2 omitted plane preserves datum and correct volume");
+    check(placed.undo()&&placed.find(placedId)->geometryToken==savedToken,"A2 datum edit undo");
+    check(placed.updateConstrainedPolygonExtrusion(placedId,sketch,ids,5,&error,SketchPlane{})&&sketchPlaneToJson(placed.find(placedId)->constrainedPolygonPlane)==sketchPlaneToJson(SketchPlane{}),"A2 explicit plane relocation still supported");
+    // A3 persistent multi-loop source, linked extrusion, drawing refresh, and rollback.
+    SceneDocument multi;
+    QVector<SketchModel> savedLoops={rectangle(0,0,40,30),rectangle(5,5,5,5),rectangle(20,10,10,10)};
+    const auto creation=multi.documentRevisionSerial();
+    check(!multi.commitEditableMultiLoop70(savedLoops,boundaries,10,datum,creation+1,&error),"A3 stale creation rejected");
+    check(multi.commitEditableMultiLoop70(savedLoops,boundaries,10,datum,creation,&error),"A3 editable multi-loop create");
+    const auto root=multi.parts().first().id;
+    check(multi.find(root)->constrainedInnerLoops70.size()==2&&std::abs(volume(multi.find(root)->shape)-10750)<1e-3,"A3 root cutouts and volume");
+    check(multi.addLinkedSketchExtrusion(root,4,15,&error),"A3 linked multi-loop extrusion");
+    const auto linked=multi.parts().last().id;
+    check(std::abs(volume(multi.find(linked)->shape)-4300)<1e-3&&multi.linkedSketchExtrusionCurrent(linked),"A3 linked cutouts preserved");
+    check(multi.setDrawingSheetSettings(root,DrawingSheetSettings{},&error),"A3 drawing setup");
+    const auto before=multi.documentRevisionSerial();const auto rootToken=multi.find(root)->geometryToken;const auto linkedToken=multi.find(linked)->geometryToken;
+    QStringList changed,sheets;QString drawingReport;
+    check(!multi.updateConstrainedPolygonExtrusion(root,savedLoops.first(),ids,12,&error)&&multi.documentRevisionSerial()==before,"A3 single-loop editor rejected");
+    check(multi.reviewEditableMultiLoop70(root,savedLoops,boundaries,10,datum,before,true,&output,&changed,&error)&&changed.isEmpty()&&multi.documentRevisionSerial()==before,"A3 no-op preserves revision");
+    auto modified=savedLoops;modified[1]=rectangle(5,5,8,5);
+    auto invalid=modified;invalid[1]=rectangle(0,5,8,5);
+    check(!multi.reviewEditableMultiLoop70(root,invalid,boundaries,12,datum,before,true,&output,&changed,&error)&&multi.documentRevisionSerial()==before&&multi.find(linked)->geometryToken==linkedToken,"A3 invalid cutout rolls back all");
+    check(multi.reviewEditableMultiLoop70(root,modified,boundaries,12,datum,before,false,&output,&changed,&error,{},&sheets)&&changed.contains(root)&&changed.contains(linked)&&sheets.contains(root)&&multi.find(root)->geometryToken==rootToken,"A3 detached dependency and drawing review");
+    check(!multi.reviewEditableMultiLoop70(root,modified,boundaries,12,datum,before,true,&output,&changed,&error,{linked})&&multi.documentRevisionSerial()==before,"A3 unrelated drawing repair rejected");
+    check(multi.reviewEditableMultiLoop70(root,modified,boundaries,12,datum,before,true,&output,&changed,&error,{root},&sheets,&drawingReport)&&multi.drawingSheetSourceStatus(root).state==DrawingSourceState::Current,"A3 atomic geometry and unissued drawing refresh");
+    check(std::abs(volume(multi.find(root)->shape)-12720)<1e-3&&std::abs(volume(multi.find(linked)->shape)-4240)<1e-3&&multi.linkedSketchExtrusionCurrent(linked),"A3 root and derived volume update");
+    check(multi.undo()&&multi.find(root)->geometryToken==rootToken&&multi.find(linked)->geometryToken==linkedToken&&multi.redo(),"A3 one undo redo restores both roots");
+    QTemporaryDir multiTmp;check(multiTmp.isValid()&&multi.saveAs(multiTmp.filePath("multi-loop.cadscene"),&error),"A3 persist full recipe");
+    SceneDocument reopenedMulti;check(reopenedMulti.load(multiTmp.filePath("multi-loop.cadscene"),&error)&&reopenedMulti.find(root)->constrainedInnerLoops70.size()==2&&reopenedMulti.linkedSketchExtrusionCurrent(linked),"A3 reopen both recipes");
+    // Move a hole in the recipe without changing its area or the outer bounds.
+    QFile input(multiTmp.filePath("multi-loop.cadscene"));check(input.open(QIODevice::ReadOnly),"A3 inspect recipe file");auto savedRoot=QJsonDocument::fromJson(input.readAll()).object();input.close();
+    auto parts=savedRoot.value("parts").toArray();auto item=parts[0].toObject();auto def=item.value("parametric_definition").toObject();auto records=def.value("loops").toArray();auto changedRecord=records[1].toObject();changedRecord.insert("sketch",sketchModelToJson(rectangle(7,5,8,5)));records[1]=changedRecord;def.insert("loops",records);item.insert("parametric_definition",def);parts[0]=item;savedRoot.insert("parts",parts);
+    QFile corrupt(multiTmp.filePath("shifted-hole.cadscene"));check(corrupt.open(QIODevice::WriteOnly),"A3 tamper fixture");corrupt.write(QJsonDocument(savedRoot).toJson());corrupt.close();
+    const auto reopenedToken=reopenedMulti.find(root)->geometryToken;
+    check(!reopenedMulti.load(corrupt.fileName(),&error)&&reopenedMulti.find(root)->geometryToken==reopenedToken,"A3 equal volume different hole rejected transactionally");
+    // A4 topology-changing loop count, explicit approval and atomic family refresh.
+    QVector<SketchModel> one{savedLoops.first()};QVector<QStringList> oneBoundary{ids};
+    auto approve=[](const TopoDS_Shape&,const QStringList&,const QStringList&,const QString&){return true;};
+    auto reject=[](const TopoDS_Shape&,const QStringList&,const QStringList&,const QString&){return false;};
+    const auto beforeRemove=reopenedMulti.documentRevisionSerial();
+    check(!reopenedMulti.reviewEditableMultiLoop70(root,one,oneBoundary,12,datum,beforeRemove,true,&output,&changed,&error,{},nullptr,nullptr,{},reject)&&reopenedMulti.documentRevisionSerial()==beforeRemove,"A4 approval cancellation atomic");
+    check(reopenedMulti.reviewEditableMultiLoop70(root,one,oneBoundary,12,datum,beforeRemove,true,&output,&changed,&error,{},nullptr,nullptr,{},approve)&&reopenedMulti.find(root)->constrainedInnerLoops70.isEmpty()&&reopenedMulti.linkedSketchExtrusionCurrent(linked),"A4 remove all cutouts and regenerate");
+    check(reopenedMulti.reviewEditableMultiLoop70(root,savedLoops,boundaries,10,datum,reopenedMulti.documentRevisionSerial(),true,&output,&changed,&error)&&reopenedMulti.find(root)->constrainedInnerLoops70.size()==2,"A4 add saved cutouts to ordinary profile");
+    // Real bore witness: depth change preserves its axis/radius, radial changes do not.
+    SceneDocument jointed;auto borePlate=rectangle(0,0,40,30);borePlate.points.append({"C",20,15});SketchConstraint fixed;fixed.type=SketchConstraintType::FixedPoint;fixed.pointA="C";fixed.fixedX=20;fixed.fixedY=15;borePlate.constraints.append(fixed);borePlate.circles.append({"Bore","C",5,true});
+    QVector<SketchModel> jointLoops{borePlate,rectangle(5,5,5,5)};QVector<QStringList> jointBoundaries{ids,ids};
+    check(jointed.commitEditableMultiLoop70(jointLoops,jointBoundaries,10,SketchPlane{},jointed.documentRevisionSerial(),&error),"B2 jointed profile source");const auto plateId=jointed.parts().first().id;
+    check(jointed.makeComponent(plateId,"Bore plate",&error)&&jointed.insertComponentOccurrence(plateId,60,0,0,&error),"B2 jointed family duplicate");const auto copyId=jointed.parts().last().id;
+    check(jointed.addPrimitive(Primitive::Cylinder,{2,10},&error),"B2 jointed shaft");const auto shaftId=jointed.parts().last().id;check(jointed.makeComponent(shaftId,"Guide shaft",&error)&&jointed.translate(shaftId,20,15,20,&error),"B2 shaft placement");
+    auto boreFace=[&](const QString& id){const auto* p=jointed.find(id);int n=0;for(TopExp_Explorer it(p->shape,TopAbs_FACE);it.More();it.Next()){++n;if(BRepAdaptor_Surface(TopoDS::Face(it.Current()),true).GetType()==GeomAbs_Cylinder)return FaceReference{id,p->geometryToken,n};}return FaceReference{};};
+    check(jointed.bindCylinderJoint71(boreFace(plateId),boreFace(shaftId),-10,10,jointed.documentRevisionSerial(),&error,true),"B2 anchor on editable bore");const auto jointRev=jointed.documentRevisionSerial();const QStringList fitIds{plateId,copyId,shaftId};
+    check(!jointed.reviewEditableMultiLoop70(plateId,jointLoops,jointBoundaries,12,SketchPlane{},jointRev,true,&output,&changed,&error,{},nullptr,nullptr,{},approve,false,{},0,false,true)&&jointed.documentRevisionSerial()==jointRev,"B2 jointed edit needs strict fit");
+    check(jointed.reviewEditableMultiLoop70(plateId,jointLoops,jointBoundaries,12,SketchPlane{},jointRev,true,&output,&changed,&error,{},nullptr,nullptr,{},approve,false,fitIds,0,true,true)&&changed.contains(copyId)&&jointed.validateCylinderJointAnchors71(&error),"B2 jointed family depth edit and retained witness");
+    jointLoops[0].circles[0].radius=6;const auto beforeBoreChange=jointed.documentRevisionSerial();check(!jointed.reviewEditableMultiLoop70(plateId,jointLoops,jointBoundaries,12,SketchPlane{},beforeBoreChange,true,&output,&changed,&error,{},nullptr,nullptr,{},approve,false,fitIds,0,true,true)&&jointed.documentRevisionSerial()==beforeBoreChange,"B2 changed bore radius rejects whole family transaction");
+    const SceneDocument::StagedTopologySelector71 noManual=[](const QString&,const Part&,bool,int){return 0;};
+    check(jointed.reviewEditableMultiLoop70(plateId,jointLoops,jointBoundaries,12,SketchPlane{},beforeBoreChange,true,&output,&changed,&error,{},nullptr,nullptr,noManual,approve,false,fitIds,0,true,true)&&jointed.find(shaftId)->jointParentCylinderRadius71==6&&jointed.validateCylinderJointAnchors71(&error),"B4 reviewed unique radius repair");
+    check(jointed.undo()&&jointed.find(shaftId)->jointParentCylinderRadius71==5&&jointed.redo(),"B4 radius repair undo redo");
+    check(jointed.drivePrismaticJoint(shaftId,3,&error),"B5 move saved guide away from zero");
+    jointLoops[0].circles[0].radius=7;const auto displacedRev=jointed.documentRevisionSerial();
+    check(jointed.reviewEditableMultiLoop70(plateId,jointLoops,jointBoundaries,12,SketchPlane{},displacedRev,true,&output,&changed,&error,{},nullptr,nullptr,noManual,approve,false,fitIds,0,true,true)&&jointed.find(shaftId)->jointParentCylinderRadius71==7&&jointed.find(shaftId)->jointTranslationMm==3,"B5 displaced guide radius edit retains coordinate");
+    // AB final: a rotary tree can retain a nonzero angle during a same-axis bore edit.
+    SceneDocument rotary;jointLoops[0].circles[0].radius=5;
+    check(rotary.commitEditableMultiLoop70(jointLoops,jointBoundaries,10,SketchPlane{},rotary.documentRevisionSerial(),&error),"AB rotary profile");const auto rp=rotary.parts().first().id;
+    check(rotary.makeComponent(rp,"Rotary bore plate",&error)&&rotary.insertComponentOccurrence(rp,60,0,0,&error),"AB rotary source family");const auto rc=rotary.parts().last().id;
+    check(rotary.addPrimitive(Primitive::Cylinder,{2,10},&error),"AB rotary shaft");const auto rs=rotary.parts().last().id;
+    check(rotary.makeComponent(rs,"Rotary shaft",&error)&&rotary.translate(rs,20,15,20,&error),"AB rotary shaft placement");
+    auto rotaryFace=[&](const QString& id){const auto* p=rotary.find(id);int n=0;for(TopExp_Explorer it(p->shape,TopAbs_FACE);it.More();it.Next()){++n;if(BRepAdaptor_Surface(TopoDS::Face(it.Current()),true).GetType()==GeomAbs_Cylinder)return FaceReference{id,p->geometryToken,n};}return FaceReference{};};
+    check(rotary.bindCylinderJoint71(rotaryFace(rp),rotaryFace(rs),-90,90,rotary.documentRevisionSerial(),&error)&&rotary.driveRevoluteJoint(rs,30,&error),"AB nonzero rotary pose");
+    jointLoops[0].circles[0].radius=6;const auto rotaryRev=rotary.documentRevisionSerial();const QStringList rotaryFit{rp,rc,rs};
+    check(!rotary.reviewEditableMultiLoop70(rp,jointLoops,jointBoundaries,12,SketchPlane{},rotaryRev,true,&output,&changed,&error,{},nullptr,nullptr,{},approve,false,rotaryFit,0,true,true)&&rotary.documentRevisionSerial()==rotaryRev,"AB unreviewed rotary edit rollback");
+    check(rotary.reviewEditableMultiLoop70(rp,jointLoops,jointBoundaries,12,SketchPlane{},rotaryRev,true,&output,&changed,&error,{},nullptr,nullptr,noManual,approve,false,rotaryFit,0,true,true)&&rotary.find(rs)->jointParentCylinderRadius71==6&&rotary.find(rs)->jointAngleDegrees==30&&rotary.validateCylinderJointAnchors71(&error),"AB nonzero rotary radius change retains angle");
+    check(rotary.undo()&&rotary.find(rs)->jointParentCylinderRadius71==5&&rotary.redo()&&rotary.find(rs)->jointAngleDegrees==30,"AB rotary undo redo");
+    SceneDocument pattern;check(pattern.commitEditableMultiLoop70(savedLoops,boundaries,10,SketchPlane{},pattern.documentRevisionSerial(),&error),"A4 pattern source");
+    const auto patternRoot=pattern.parts().first().id;check(pattern.makeComponent(patternRoot,"Plate",&error),"A4 component conversion");
+    QString patternReport;auto patternRev=pattern.documentRevisionSerial();
+    check(!pattern.reviewLinearComponentPattern71(patternRoot,3,{1,0,0},patternRev,true,&patternReport,&error)&&pattern.parts().size()==1&&pattern.documentRevisionSerial()==patternRev,"A4 overlap rejects pattern");
+    check(pattern.reviewLinearComponentPattern71(patternRoot,3,{60,0,0},patternRev,true,&patternReport,&error)&&pattern.parts().size()==3,"A4 safe persistent pattern");
+    const auto member=pattern.parts().last().id;const auto memberToken=pattern.find(member)->geometryToken;
+    check(!pattern.erase(member,&error),"A4 partial pattern deletion blocked");
+    check(pattern.reviewEditableMultiLoop70(patternRoot,one,oneBoundary,12,SketchPlane{},pattern.documentRevisionSerial(),true,&output,&changed,&error,{},nullptr,nullptr,{},approve,false,{},0,false,true)&&changed.contains(member)&&pattern.find(member)->geometryToken!=memberToken,"A4 in-context pattern regeneration preserves IDs");
+    check(pattern.saveAs(multiTmp.filePath("reviewed-pattern.cadscene"),&error),"A4 pattern save");SceneDocument patternLoaded;
+    check(patternLoaded.load(multiTmp.filePath("reviewed-pattern.cadscene"),&error)&&!patternLoaded.find(member)->componentPattern71.isEmpty(),"A4 pattern reopen");
+    check(patternLoaded.reviewLinearComponentPattern71(member,3,{70,0,0},patternLoaded.documentRevisionSerial(),true,&patternReport,&error)&&patternLoaded.find(member)->placementX==140,"A4 pattern refresh spacing and preserve member ID");
+    const auto retained=patternLoaded.parts()[1].id;
+    check(patternLoaded.reviewLinearComponentPattern71(patternRoot,4,{90,0,0},patternLoaded.documentRevisionSerial(),true,&patternReport,&error)&&patternLoaded.parts().size()==4&&patternLoaded.find(retained)&&patternLoaded.find(member),"B1 grow pattern keeps existing IDs");
+    const auto removed=patternLoaded.parts().last().id;
+    check(patternLoaded.reviewLinearComponentPattern71(patternRoot,3,{90,0,0},patternLoaded.documentRevisionSerial(),true,&patternReport,&error)&&patternLoaded.parts().size()==3&&!patternLoaded.find(removed)&&patternLoaded.find(retained)&&patternLoaded.undo()&&patternLoaded.find(removed)&&patternLoaded.redo()&&!patternLoaded.find(removed),"B1 shrink pattern with atomic undo redo");
+    const auto patternSerial=patternLoaded.documentRevisionSerial();
+    check(!patternLoaded.reviewLinearComponentPattern71(patternRoot,4,{100,100,0,180},patternSerial,true,&patternReport,&error)&&patternLoaded.documentRevisionSerial()==patternSerial,"B1 reject repeated circle placements");
+    check(patternLoaded.reviewLinearComponentPattern71(patternRoot,4,{100,100,0,90},patternSerial,true,&patternReport,&error)&&patternLoaded.parts().size()==4&&patternLoaded.find(retained)&&patternLoaded.find(retained)->placementYawDegrees==90,"B1 circular pattern retains IDs");
+    check(patternLoaded.saveAs(multiTmp.filePath("circular-pattern.cadscene"),&error),"B1 save circle");SceneDocument circularLoaded;
+    check(circularLoaded.load(multiTmp.filePath("circular-pattern.cadscene"),&error)&&circularLoaded.find(retained)->componentPattern71.contains("circular_z"),"B1 reopen circle receipt");
+    const auto tiltRev=circularLoaded.documentRevisionSerial();
+    check(!circularLoaded.reviewLinearComponentPattern71(patternRoot,4,{100,100,0,90,0,0,0},tiltRev,true,&patternReport,&error)&&circularLoaded.documentRevisionSerial()==tiltRev,"B2 zero axis rollback");
+    check(circularLoaded.reviewLinearComponentPattern71(patternRoot,4,{100,100,0,90,1,0,0},tiltRev,true,&patternReport,&error)&&circularLoaded.find(retained)->componentPattern71.contains("circular_axis")&&std::abs(circularLoaded.find(retained)->placementRollDegrees-90)<1e-7,"B2 tilted circle retained identity");
+    check(circularLoaded.saveAs(multiTmp.filePath("tilted-pattern.cadscene"),&error),"B2 save tilted pattern");SceneDocument tilted;
+    check(tilted.load(multiTmp.filePath("tilted-pattern.cadscene"),&error)&&tilted.find(retained)->componentPattern71.contains("circular_axis"),"B2 reopen tilted pattern");
+    // Source edit and its fixed nested copies must share one commit/undo.
+    SceneDocument nested;check(nested.commitEditableMultiLoop70(savedLoops,boundaries,10,SketchPlane{},nested.documentRevisionSerial(),&error),"B4 nested editable source");const auto nestedRoot=nested.parts().first().id;
+    check(nested.makeComponent(nestedRoot,"Nested plate",&error)&&nested.addPrimitive(Primitive::Box,{5,5,5},&error),"B4 nested fixture");const auto fixedChild=nested.parts().last().id;
+    check(nested.makeComponent(fixedChild,"Fixed fixture",&error)&&nested.translate(fixedChild,50,0,0,&error),"B4 nested fixture placement");
+    auto bottomPlane=[&](const QString& id){const auto* p=nested.find(id);int n=0;for(TopExp_Explorer it(p->shape,TopAbs_FACE);it.More();it.Next()){++n;BRepAdaptor_Surface a(TopoDS::Face(it.Current()),true);if(a.GetType()==GeomAbs_Plane&&std::abs(a.Plane().Axis().Direction().Z())>.99&&std::abs(a.Plane().Location().Z())<1e-7)return FaceReference{id,p->geometryToken,n};}return FaceReference{};};
+    check(nested.bindRigidPlaneJoint74(bottomPlane(nestedRoot),bottomPlane(fixedChild),nested.documentRevisionSerial(),&error),"B4 nested plane anchor");
+    check(nested.reviewRigidSubassemblyPattern74(nestedRoot,2,{150,0,0},nested.documentRevisionSerial(),true,&patternReport,&error)&&nested.parts().size()==4,"B4 nested pattern fixture");
+    QStringList nestedFit;QString nestedCopy;for(const auto& p:nested.parts()){nestedFit<<p.id;if(p.subassemblyPattern74.value("member").toString()==nestedRoot)nestedCopy=p.id;}
+    check(!nestedCopy.isEmpty(),"B4 identify nested source copy");const auto nestedToken=nested.find(nestedCopy)->geometryToken;const auto nestedRev=nested.documentRevisionSerial();
+    check(nested.reviewEditableMultiLoop70(nestedRoot,savedLoops,boundaries,12,SketchPlane{},nestedRev,true,&output,&changed,&error,{},nullptr,nullptr,noManual,approve,false,nestedFit,0,true,true)&&changed.contains(nestedCopy)&&nested.find(nestedCopy)->geometryToken!=nestedToken,"B4 coordinated nested refresh preserves copy identity");
+    check(nested.undo()&&nested.find(nestedCopy)->geometryToken==nestedToken&&nested.redo(),"B4 nested refresh single undo");
     auto circle=[](double x,double z,double r){return BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(gp_Pnt(x,0,z),gp_Dir(0,0,1)),r)).Edge()).Wire();};
     auto section=[&](double z){BRepBuilderAPI_MakeFace face(circle(0,z,15));auto a=circle(-5,z,2),b=circle(5,z,2);a.Reverse();b.Reverse();face.Add(a);face.Add(b);return face.Face();};
     SceneDocument loft;check(loft.addSurfaceBody("First",section(0),&error)&&loft.addSurfaceBody("Second",section(20),&error),"S60 two-bore loft fixture");request={};request.operation=ProfileOperation54::Loft;for(const auto& q:loft.parts())request.sections.append({q.id,q.geometryToken,1});check(!loft.buildProfileSolid54(request,&output,&error),"S60 explicit correspondence required");request.innerLoopOrder={{1,1},{1,2}};check(!loft.buildProfileSolid54(request,&output,&error),"S60 duplicate correspondence rejects");request.innerLoopOrder={{1,2},{1,2}};check(loft.buildProfileSolid54(request,&output,&error)&&std::abs(volume(output)-20*217*std::acos(-1.))<1e-3,"S60 two-bore loft volume");
+    exportUiFixture65(loft,"two_bore_loft",request);
+}
+
+void mechanicalGeometry63(){
+    using namespace cad;QString error;TopoDS_Shape output;auto volume=[](const TopoDS_Shape& shape){GProp_GProps p;BRepGProp::VolumeProperties(shape,p);return p.Mass();};
+    SceneDocument d;check(d.addPrimitive(Primitive::Box,{60,40,12},&error),"S63 fixture");auto top=[&](){const auto& p=d.parts().first();int i=0;for(TopExp_Explorer it(p.shape,TopAbs_FACE);it.More();it.Next()){++i;BRepAdaptor_Surface f(TopoDS::Face(it.Current()),true);if(f.GetType()==GeomAbs_Plane&&std::abs(f.Plane().Axis().Direction().Z())>.99&&std::abs(f.Plane().Location().Z()-12)<1e-6)return FaceReference{p.id,p.geometryToken,i};}return FaceReference{};};
+    const auto face=top();check(!face.partId.isEmpty(),"S63 top face");const auto rev=d.documentRevisionSerial();const auto pi=std::acos(-1.);
+    QVector<QVector<double>> rows={{10,10,12,4,5,1,8,2},{30,10,12,4,5,2,8,90},{45,25,12,6,5,0,0,0}};
+    check(d.buildFastenerBatch63(face,rows,1,&output,&error)&&std::abs(volume(output)-(28800-(44+92./3+45)*pi))<1e-3,"S63 mixed blind fastener volumes");
+    check(!d.buildFastenerBatch63(face,{{1,1,12,4,5,1,8,2}},1,&output,&error),"S63 head boundary rejects");
+    check(!d.buildFastenerBatch63(face,{{10,10,12,4,5,1,8,2},{17,10,12,4,5,1,8,2}},1,&output,&error),"S63 head web rejects");
+    check(!d.commitFastenerBatch63(face,rows,1,rev+1,&error),"S63 stale review rejects");
+    check(d.commitFastenerBatch63(face,rows,1,rev,&error)&&d.parts().first().id==face.partId,"S63 atomic batch identity");
+    const auto trimmed=top();check(!d.buildFastenerBatch63(trimmed,{{14,10,12,2,2,0,0,0}},1,&output,&error),"S63 existing cutout boundary rejects");check(d.buildFastenerBatch63(trimmed,{{45,10,12,2,3,0,0,0}},1,&output,&error),"S63 trimmed face accepts clear fastener");
+    check(d.undo()&&std::abs(volume(d.parts().first().shape)-28800)<1e-3,"S63 undo whole batch");const auto blank=top();QVector<QVector<double>> vertices;check(d.planarFaceOutline60(blank,&vertices,&error),"S63 edge outline");const double width=std::hypot(vertices[1][0]-vertices[0][0],vertices[1][1]-vertices[0][1]);
+    check(d.buildEdgeFlange63(blank,1,1.5,2,15,90,&output,&error)&&std::abs(volume(output)-(2400*1.5+width*(22.5+pi/2*1.5*2.75)))<1e-3,"S63 exact flange volume");
+    const auto r=d.documentRevisionSerial();check(!d.commitEdgeFlange63(blank,1,1.5,2,15,90,r+1,&error),"S63 stale flange review");check(d.commitEdgeFlange63(blank,1,1.5,2,15,90,r,&error)&&d.parts().size()==2&&d.undo()&&d.parts().size()==1,"S63 detached flange atomic undo");
 }
 
 void profileHistory61(){
@@ -565,6 +755,8 @@ void profileHistory61(){
     check(!d.reviewTrackedProfile61(result.id,request,revision+1,true,nullptr,&error),"S61 stale approval rejected");
     check(d.reviewTrackedProfile61(result.id,request,revision,true,nullptr,&error)&&std::abs(volume(d.find(result.id)->shape)-600)<1e-4,"S61 same body editable result");
     check(d.undo()&&d.find(result.id)->geometryToken==result.geometryToken&&d.redo(),"S61 undo redo");
+    const auto unchangedRevision=d.documentRevisionSerial();const auto unchangedToken=d.find(result.id)->geometryToken;
+    check(d.reviewTrackedProfile61(result.id,request,unchangedRevision,true,nullptr,&error)&&d.documentRevisionSerial()==unchangedRevision&&d.find(result.id)->geometryToken==unchangedToken,"S69 unchanged edit preserves revision and geometry token");
     const auto beforeDepth=d.find(result.id)->geometryToken;
     check(d.setNamedParameter(source.id,"depth",8,&error)&&d.trackedProfileCurrent61(result.id,&error)&&d.find(result.id)->geometryToken!=beforeDepth&&std::abs(volume(d.find(result.id)->shape)-600)<1e-4,"S61 unchanged face recovered and dependent rebuilt");
     const auto blocked=d.documentRevisionSerial();const auto token=d.find(source.id)->geometryToken;
@@ -578,6 +770,40 @@ void profileHistory61(){
     QFile bad(tmp.filePath("corrupt.cadscene"));check(bad.open(QIODevice::WriteOnly),"S61 write corruption fixture");bad.write(QJsonDocument(root).toJson());bad.close();
     check(!reopened.load(bad.fileName(),&error)&&reopened.trackedProfileCurrent61(result.id,&error),"S61 corrupted owner rejected transactionally");
     check(reopened.detachTrackedProfile61(result.id,reopened.documentRevisionSerial(),&error)&&reopened.find(result.id)->profileFeature61.isEmpty()&&reopened.setNamedParameter(source.id,"width",25,&error),"S61 detach releases source constraint");
+    check(d.addParametricRectangularExtrusion(30,10,5,&error),"A2 replacement source fixture");
+    const auto replacement=d.parts().last();FaceReference replacementBottom;int faceNumber=0;
+    for(TopExp_Explorer ex(replacement.shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++faceNumber;BRepAdaptor_Surface surf(TopoDS::Face(ex.Current()),true);
+        if(surf.GetType()==GeomAbs_Plane&&std::abs(surf.Plane().Axis().Direction().Z())>.99&&std::abs(surf.Plane().Location().Z())<1e-6)replacementBottom={replacement.id,replacement.geometryToken,faceNumber};
+    }
+    check(!replacementBottom.partId.isEmpty(),"A2 replacement exact face");
+    check(profile61::decode(d.find(result.id)->profileFeature61,result.id,&outputToken,&saved,&error),"A2 prior tracked definition");
+    saved.sections={replacementBottom};const auto replacementRevision=d.documentRevisionSerial();const auto priorResultToken=d.find(result.id)->geometryToken;
+    check(d.reviewTrackedProfile61(result.id,saved,replacementRevision,false,&output,&error)&&std::abs(volume(output)-900)<1e-4&&d.find(result.id)->geometryToken==priorResultToken,"A2 replacement preview leaves existing result unchanged");
+    check(d.reviewTrackedProfile61(result.id,saved,replacementRevision,true,nullptr,&error)&&d.trackedProfileCurrent61(result.id,&error)&&d.find(result.id)->geometryToken!=priorResultToken,"A2 replacement commit retains result identity");
+    check(d.undo()&&d.find(result.id)->geometryToken==priorResultToken&&d.redo(),"A2 replacement undo redo");
+    check(d.saveAs(tmp.filePath("rebound.cadscene"),&error)&&reopened.load(tmp.filePath("rebound.cadscene"),&error)&&reopened.trackedProfileCurrent61(result.id,&error),"A2 replacement reopen current");
+
+}
+
+void sweepPathRecovery68(){
+    using namespace cad;QString error;SceneDocument d;
+    check(d.addParametricRectangularExtrusion(20,10,5,&error),"S68 parametric path fixture");const auto pathBody=d.parts().first();
+    EdgeReference path;gp_Pnt start,finish;int index=0;
+    for(TopExp_Explorer it(pathBody.shape,TopAbs_EDGE);it.More();it.Next()){
+        ++index;auto edge=TopoDS::Edge(it.Current());edge.Orientation(TopAbs_FORWARD);TopoDS_Vertex a,b;TopExp::Vertices(edge,a,b,true);if(a.IsNull()||b.IsNull())continue;
+        const auto p=BRep_Tool::Pnt(a),q=BRep_Tool::Pnt(b);if(std::abs(p.Z())<1e-7&&std::abs(q.Z())<1e-7&&std::abs(p.X()-q.X())>19.99){path={pathBody.id,pathBody.geometryToken,index};start=p;finish=q;break;}
+    }
+    check(!path.partId.isEmpty(),"S68 bottom straight path");
+    const auto profile=BRepBuilderAPI_MakeFace(gp_Pln(start,gp_Dir(1,0,0)),-1,1,-1,1).Face();
+    check(d.addSurfaceBody("Sweep section",profile,&error),"S68 separate perpendicular section");const auto section=d.parts().last();
+    ProfileSolidRequest54 request;request.operation=ProfileOperation54::Sweep;request.sections={{section.id,section.geometryToken,1}};request.path={path};
+    check(d.commitProfileSolid54(request,d.documentRevisionSerial(),&error,true),"S68 tracked straight sweep");const auto result=d.parts().last();
+    check(d.setNamedParameter(pathBody.id,"depth",8,&error)&&d.trackedProfileCurrent61(result.id,&error)&&d.find(result.id)->geometryToken!=result.geometryToken,"S68 unchanged straight edge revision recovered");
+    GProp_GProps props;BRepGProp::VolumeProperties(d.find(result.id)->shape,props);check(std::abs(props.Mass()-4*start.Distance(finish))<1e-4,"S68 sweep volume preserved");
+    const auto revision=d.documentRevisionSerial();const auto prior=d.find(pathBody.id)->geometryToken;
+    check(!d.setNamedParameter(pathBody.id,"width",25,&error)&&d.documentRevisionSerial()==revision&&d.find(pathBody.id)->geometryToken==prior,"S68 changed path rolls back source edit");
+    QTemporaryDir tmp;check(tmp.isValid()&&d.saveAs(tmp.filePath("straight-path.cadscene"),&error),"S68 save rebound sweep");SceneDocument reopened;check(reopened.load(tmp.filePath("straight-path.cadscene"),&error)&&reopened.trackedProfileCurrent61(result.id,&error),"S68 reopen rebound sweep");
 }
 
 void externalRevision62(){
@@ -612,10 +838,98 @@ void externalRevision62(){
     check(reopened.detachExternalComponentFamily62(a.id,reopened.documentRevisionSerial(),&error)&&reopened.find(a.id)->externalComponent62.isEmpty()&&reopened.find(b.id)->externalComponent62.isEmpty(),"S62 detach whole family");
 }
 
+void assemblyClosure71(){
+    using namespace cad;SceneDocument d;QString error,report;
+    auto cylinder=[&](const QString& name,double radius,double x,double z){check(d.addPrimitive(Primitive::Cylinder,{radius,10},&error),"A4 cylinder solid");const auto id=d.parts().last().id;check(d.makeComponent(id,name,&error)&&d.translate(id,x,0,z,&error),"A4 cylinder placement");return id;};
+    auto cylindrical=[&](const QString& id){const auto* p=d.find(id);int i=0;for(TopExp_Explorer it(p->shape,TopAbs_FACE);it.More();it.Next()){++i;if(BRepAdaptor_Surface(TopoDS::Face(it.Current()),true).GetType()==GeomAbs_Cylinder)return FaceReference{id,p->geometryToken,i};}return FaceReference{};};
+    const auto shaft=cylinder("Shaft",5,0,0),bearing=cylinder("Bearing journal",6,0,20);
+    auto rev=d.documentRevisionSerial();check(!d.bindCylinderJoint71(cylindrical(shaft),cylindrical(bearing),-90,90,rev+1,&error),"A4 stale cylindrical binding rejected");
+    check(d.bindCylinderJoint71(cylindrical(shaft),cylindrical(bearing),-90,90,rev,&error)&&d.validateCylinderJointAnchors71(&error),"A4 persist coaxial analytic witnesses");
+    check(d.driveRevoluteJoint(bearing,30,&error)&&d.validateCylinderJointAnchors71(&error),"A4 cylinder witness follows driven pose");
+    check(d.bindCylinderJoint71(cylindrical(shaft),cylindrical(bearing),-90,90,d.documentRevisionSerial(),&error)&&d.find(bearing)->jointAngleDegrees==30,"A4 same-line reassociation at nonzero pose");
+    QTemporaryDir tmp;check(tmp.isValid()&&d.saveAs(tmp.filePath("anchors.cadscene"),&error),"A4 anchor save");SceneDocument loaded;check(loaded.load(tmp.filePath("anchors.cadscene"),&error)&&loaded.validateCylinderJointAnchors71(&error)&&loaded.find(bearing)->jointChildCylinderRadius71==6,"A4 anchor reopen");
+    const auto gear=cylinder("Follower",10,60,20);check(d.addRevoluteJoint(shaft,gear,60,0,20,0,0,1,-180,180,&error),"A4 follower joint");rev=d.documentRevisionSerial();
+    check(!d.reviewExternalGearPair71(bearing,gear,20,40,1,.01,rev,true,&report,&error)&&!d.hasMotionLinks64(),"A4 wrong pitch distance blocked");
+    check(d.reviewExternalGearPair71(bearing,gear,20,40,2,.01,rev,false,&report,&error)&&d.documentRevisionSerial()==rev&&!d.hasMotionLinks64(),"A4 nominal gear preview");
+    check(d.reviewExternalGearPair71(bearing,gear,20,40,2,.01,rev,true,&report,&error)&&d.hasMotionLinks64(),"A4 persist nominal gear ratio");QVector<SceneDocument::TrackRatio47> links;check(d.readMotionLinks64(&links,&error)&&links.size()==1&&links.first().ratio==-.5&&links.first().leaderAnchor==30,"A4 gear ratio and current-angle anchors");check(links.first().nominalGeometry74.value("module").toDouble()==2&&links.first().nominalGeometry74.value("follower_teeth").toInt()==40,"B3 persistent gear definition");
+    check(d.setJointMotionKeyframes(bearing,{{0,30},{2,50}},&error)&&d.setJointMotionKeyframes(gear,{{0,0},{2,-10}},&error),"AB consistent linked tracks");
+    check(d.reviewAdaptiveMotionClearance75(0,2,3,9,0,1,&report,&error)&&report.contains("saved absolute transmission links verified"),"AB linked adaptive clearance");
+    exportAbFixture77(d,"linked_motion",{{"end",2}});
+    check(d.setJointMotionKeyframes(gear,{{0,0},{2,-9}},&error)&&!d.reviewAdaptiveMotionClearance75(0,2,3,9,0,1,&report,&error),"AB inconsistent linked tracks blocked");
+    check(d.setJointMotionKeyframes(gear,{{0,0},{2,-10}},&error),"AB restore link track");
+    const auto rack=cylinder("Rack placeholder solid",3,100,20);check(d.addPrismaticJoint(shaft,rack,1,0,0,-100,100,&error),"B1 rack travel joint");d.clearMotionLinks64();rev=d.documentRevisionSerial();
+    check(!d.reviewRackPinion72(bearing,rack,20,2,.01,{0,21,0},rev,true,&report,&error)&&d.documentRevisionSerial()==rev,"B1 invalid pitch offset rollback");
+    check(d.reviewRackPinion72(bearing,rack,20,2,.01,{0,20,0},rev,false,&report,&error)&&!d.hasMotionLinks64(),"B1 rack preview");
+    check(d.reviewRackPinion72(bearing,rack,20,2,.01,{0,20,0},rev,true,&report,&error)&&d.readMotionLinks64(&links,&error)&&links.size()==1&&std::abs(links.first().ratio+20*std::acos(-1.)/180)<1e-12,"B1 rack signed travel and saved link");
+    d.clearMotionLinks64();const auto guide=cylinder("Sliding guide",4,0,60);rev=d.documentRevisionSerial();
+    check(!d.bindCylinderJoint71(cylindrical(shaft),cylindrical(guide),-20,20,rev+1,&error,true),"B2 stale prismatic guide rollback");
+    check(d.bindCylinderJoint71(cylindrical(shaft),cylindrical(guide),-20,20,rev,&error,true)&&d.find(guide)->assemblyJointType=="Prismatic","B2 cylindrical prismatic guide");
+    check(d.drivePrismaticJoint(guide,10,&error)&&d.validateCylinderJointAnchors71(&error),"B2 axial travel retains witness");
+    check(d.bindCylinderJoint71(cylindrical(shaft),cylindrical(guide),-20,20,d.documentRevisionSerial(),&error,true)&&d.find(guide)->jointTranslationMm==10,"B2 guide reassociation preserves travel");
+    check(d.saveAs(tmp.filePath("guide.cadscene"),&error),"B2 guide save");SceneDocument guideLoaded;check(guideLoaded.load(tmp.filePath("guide.cadscene"),&error)&&guideLoaded.validateCylinderJointAnchors71(&error)&&guideLoaded.find(guide)->jointTranslationMm==10,"B2 guide reopen");
+
+
+}
+
+void rigidSubassembly74(){
+    using namespace cad; SceneDocument d; QString error,report;
+    auto box=[&](const QString& name,double z){check(d.addPrimitive(Primitive::Box,{10,10,10},&error),"B3 fixed member geometry");const auto id=d.parts().last().id;check(d.makeComponent(id,name,&error)&&d.translate(id,0,0,z,&error),"B3 fixed member placement");return id;};
+    const auto root=box("Base",0), child=box("Middle",10), leaf=box("Top",20);
+    auto plane=[&](const QString& id,double z){const auto* p=d.find(id);int i=0;for(TopExp_Explorer it(p->shape,TopAbs_FACE);it.More();it.Next()){++i;BRepAdaptor_Surface surf(TopoDS::Face(it.Current()),true);if(surf.GetType()==GeomAbs_Plane){const auto pl=surf.Plane();if(std::abs(pl.Axis().Direction().Z())>0.999999&&std::abs(pl.Location().Z()-z)<1e-7)return FaceReference{id,p->geometryToken,i};}}return FaceReference{};};
+    // Match the shared plane by enumerating current face locations, not an assumed box origin.
+    FaceReference a,b;const auto* rp=d.find(root);int i=0;for(TopExp_Explorer it(rp->shape,TopAbs_FACE);it.More();it.Next()){++i;BRepAdaptor_Surface surf(TopoDS::Face(it.Current()),true);if(surf.GetType()==GeomAbs_Plane&&std::abs(surf.Plane().Axis().Direction().Z())>.999999){auto candidate=plane(child,surf.Plane().Location().Z());if(!candidate.partId.isEmpty()){a={root,rp->geometryToken,i};b=candidate;break;}}}
+    check(!a.partId.isEmpty()&&d.bindRigidPlaneJoint74(a,b,d.documentRevisionSerial(),&error)&&d.find(child)->jointPlaneAnchor74,"B3 rigid planar witness");
+    check(d.addRigidJoint(child,leaf,&error),"B3 nested fixed tree");
+    exportAbFixture77(d,"nested_tree",{{"root",root}});
+    auto rev=d.documentRevisionSerial();check(d.reviewRigidSubassemblyPattern74(root,3,{100,0,0},rev,false,&report,&error)&&d.parts().size()==3&&d.documentRevisionSerial()==rev,"B3 subassembly detached preview");
+    check(d.reviewRigidSubassemblyPattern74(root,3,{100,0,0},rev,true,&report,&error)&&d.parts().size()==9&&d.validateCylinderJointAnchors71(&error),"B3 fixed tree pattern");
+    QStringList ids;for(const auto& p:d.parts())ids<<p.id;
+    QTemporaryDir tmp;check(tmp.isValid()&&d.saveAs(tmp.filePath("nested.cadscene"),&error),"B3 pattern save");SceneDocument restored;check(restored.load(tmp.filePath("nested.cadscene"),&error)&&restored.parts().size()==9&&restored.validateCylinderJointAnchors71(&error),"B3 pattern reopen");
+    rev=restored.documentRevisionSerial();check(!restored.reviewRigidSubassemblyPattern74(root,3,{1,0,0},rev,true,&report,&error)&&restored.documentRevisionSerial()==rev,"B3 overlap rollback");
+    check(restored.reviewRigidSubassemblyPattern74(root,3,{150,0,0},rev,true,&report,&error),"B3 fixed tree refresh");QStringList after;for(const auto& p:restored.parts())after<<p.id;check(ids==after,"B3 retain all occurrence identities");
+    rev=restored.documentRevisionSerial();check(restored.reviewRigidSubassemblyPattern74(root,4,{150,0,0},rev,false,&report,&error)&&restored.parts().size()==9&&restored.documentRevisionSerial()==rev,"B4 nested growth preview");
+    check(restored.reviewRigidSubassemblyPattern74(root,4,{150,0,0},rev,true,&report,&error)&&restored.parts().size()==12,"B4 nested pattern grow");
+    for(const auto& id:ids)check(restored.find(id)!=nullptr,"B4 preserved retained occurrence ID");
+    check(restored.reviewRigidSubassemblyPattern74(root,2,{150,0,0},restored.documentRevisionSerial(),true,&report,&error)&&restored.parts().size()==6,"B4 nested pattern shrink");
+    check(restored.undo()&&restored.parts().size()==12&&restored.redo()&&restored.parts().size()==6,"B4 pattern resize undo redo");
+    check(restored.saveAs(tmp.filePath("resized.cadscene"),&error),"B4 resized save");SceneDocument resized;check(resized.load(tmp.filePath("resized.cadscene"),&error)&&resized.parts().size()==6,"B4 resized reopen");
+    const QVector<double> circular{100,0,0,90,0,1,1};
+    QStringList beforeCircular;for(const auto& p:restored.parts())beforeCircular<<p.id;
+    check(restored.reviewRigidSubassemblyPattern74(root,2,circular,restored.documentRevisionSerial(),true,&report,&error)&&restored.validateCylinderJointAnchors71(&error),"B5 tilted circular subassembly refresh");
+    for(const auto& id:beforeCircular)check(restored.find(id)!=nullptr,"B5 circular refresh retains occurrence IDs");
+    check(restored.reviewRigidSubassemblyPattern74(root,3,circular,restored.documentRevisionSerial(),true,&report,&error)&&restored.parts().size()==9,"B5 circular subassembly growth");
+    check(restored.saveAs(tmp.filePath("circular.cadscene"),&error),"B5 circular save");SceneDocument circularReopen;check(circularReopen.load(tmp.filePath("circular.cadscene"),&error)&&circularReopen.parts().size()==9&&circularReopen.validateCylinderJointAnchors71(&error),"B5 circular reopen");
+    const auto circRev=restored.documentRevisionSerial();check(!restored.reviewRigidSubassemblyPattern74(root,3,{100,0,0,180,0,0,1},circRev,true,&report,&error)&&restored.documentRevisionSerial()==circRev,"B5 duplicate angular placement rejected");
+    check(restored.reviewRigidSubassemblyPattern74(root,2,circular,restored.documentRevisionSerial(),true,&report,&error),"B5 circular shrink");
+    check(restored.detachRigidSubassemblyPattern74(root,restored.documentRevisionSerial(),&error)&&restored.parts().size()==6,"B3 explicit detach retains geometry");
+}
+
+void liveCylinderBinding76(){
+    using namespace cad;SceneDocument d;QString error,report;
+    auto cylinder=[&](const QString& name,double z){check(d.addPrimitive(Primitive::Cylinder,{3,5},&error),"B5 cylinder geometry");const auto id=d.parts().last().id;check(d.makeComponent(id,name,&error)&&d.translate(id,30,10,z,&error),"B5 cylinder placement");return id;};
+    const auto root=cylinder("Live fixed",0),child=cylinder("Live rotating",20);
+    SceneDocument::ArticulatedNetworkJoint joint;joint.parentBodyId=root;joint.childBodyId=child;joint.kind=articulated::JointKind::Revolute;joint.axis={0,0,1};joint.pivot={30,10,0};joint.minimum=-1;joint.maximum=1;joint.initial=.3;
+    check(d.setLiveArticulatedNetwork(root,{joint},&error),"B5 non-origin pivot graph");
+    auto face=[&](const QString& id){const auto* p=d.find(id);int n=0;for(TopExp_Explorer f(p->shape,TopAbs_FACE);f.More();f.Next())if(++n&&BRepAdaptor_Surface(TopoDS::Face(f.Current()),true).GetType()==GeomAbs_Cylinder)return FaceReference{id,p->geometryToken,n};return FaceReference{};};
+    exportAbFixture77(d,"live_cylinder",{{"parent_face",face(root).faceIndex},{"child_face",face(child).faceIndex}});
+    const auto rev=d.documentRevisionSerial();QMap<int,QPair<FaceReference,FaceReference>> edits;edits.insert(0,qMakePair(face(root),face(child)));
+    check(d.reviewLiveCylinderReassociation76(edits,0,rev,false,&report,&error)&&d.documentRevisionSerial()==rev,"B5 detached live geometry review");
+    check(d.reviewLiveCylinderReassociation76(edits,0,rev,true,&report,&error)&&d.liveArticulatedJointDefinitions().first().parentRadius76==3,"B5 live cylinder binding at nonzero coordinate");
+    check(d.updateLiveArticulatedJointCoordinate(0,.7,&error),"B5 bound pivot drive validates cylinders");
+    const auto* moved=d.find(child);check(moved&&std::abs(moved->placementX-30)<1e-5&&std::abs(moved->placementY-10)<1e-5,"B5 actual offset pivot preserved");
+    QTemporaryDir tmp;check(tmp.isValid()&&d.saveAs(tmp.filePath("live-pivot.cadscene"),&error),"B5 live pivot save");SceneDocument loaded;check(loaded.load(tmp.filePath("live-pivot.cadscene"),&error)&&loaded.liveArticulatedJointDefinitions().first().parentRadius76==3&&loaded.updateLiveArticulatedJointCoordinate(0,.4,&error),"B5 live pivot reopen and drive");
+    const auto old=loaded.documentRevisionSerial();check(!loaded.reviewLiveCylinderReassociation76(edits,0,old,true,&report,&error)&&loaded.documentRevisionSerial()==old,"B5 stale geometry token rollback");
+}
 void run(){
+    boundaryFixture77();
+    liveCylinderBinding76();
+    rigidSubassembly74();
+    assemblyClosure71();
     externalRevision62();
     profileHistory61();
+    sweepPathRecovery68();
     engineering60();
+    mechanicalGeometry63();
     profileClosure55();
     profileSolids54();
     modelReuse53();
@@ -853,6 +1167,9 @@ void run(){
     const QString originalSecond=multi.find(chain[2])->geometryToken;
     QString batchReport="original report";
     QMap<int,double> both{{0,pi/2},{1,20.0}};
+    const auto adaptiveRevision=multi.documentRevisionSerial();QString adaptiveLive;
+    check(multi.reviewAdaptiveLiveClearance75(both,3,9,0,1,true,&adaptiveLive,&error)&&adaptiveLive.contains("Adaptive live network path")&&adaptiveLive.contains("no continuous proof")&&multi.documentRevisionSerial()==adaptiveRevision&&multi.find(chain[2])->geometryToken==originalSecond,"B4 adaptive live graph scan read-only");
+    const auto oldAdaptiveLive=adaptiveLive;check(!multi.reviewAdaptiveLiveClearance75({{90,3}},3,9,0,1,true,&adaptiveLive,&error)&&adaptiveLive==oldAdaptiveLive,"B4 invalid adaptive live target preserves report");
     check(multi.previewLiveArticulatedCoordinates(both,&batchReport,&error,0.0),
           "preview two coupled drives");
     // Strict sampled-fit mode rejects unsafe geometry without changing the

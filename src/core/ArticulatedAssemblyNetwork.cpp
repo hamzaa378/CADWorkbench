@@ -1,4 +1,5 @@
 #include "ArticulatedAssemblyNetwork.h"
+#include "ArticulatedPivot76.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -14,16 +15,7 @@ double norm(Vec3 v){return std::sqrt(v.x*v.x+v.y*v.y+v.z*v.z);}
 Vec3 sum(Vec3 a,Vec3 b){return {a.x+b.x,a.y+b.y,a.z+b.z};}
 Vec3 scaled(Vec3 a,double k){return {a.x*k,a.y*k,a.z*k};}
 Transform movement(const Joint& j,double q){
-    Transform delta;
-    if(j.kind==JointKind::Prismatic)delta.translation=scaled(j.axis,q);
-    if(j.kind==JointKind::Revolute){
-        const auto [x,y,z]=j.axis;
-        const double c=std::cos(q),s=std::sin(q),v=1-c;
-        delta.rotation={{c+x*x*v,x*y*v-z*s,x*z*v+y*s,
-                         y*x*v+z*s,c+y*y*v,y*z*v-x*s,
-                         z*x*v-y*s,z*y*v+x*s,c+z*z*v}};
-    }
-    return mates::multiply(delta,j.childAtZero);
+    return mates::multiply(pivot76::delta(j.kind,j.axis,j.pivot,q),j.childAtZero);
 }
 struct Layout {
     std::vector<std::vector<std::pair<std::size_t,bool>>> adjacency;
@@ -134,6 +126,7 @@ bool solveNetwork(std::size_t count,std::size_t fixed,const std::vector<Joint>& 
            (joint.kind!=JointKind::Fixed&&joint.kind!=JointKind::Revolute&&joint.kind!=JointKind::Prismatic)||
            (joint.kind!=JointKind::Fixed&&(!finite(joint.axis.x)||!finite(joint.axis.y)||
              !finite(joint.axis.z)||std::abs(norm(joint.axis)-1)>1e-6))||
+           !finite(joint.pivot.x)||!finite(joint.pivot.y)||!finite(joint.pivot.z)||
            !finite(joint.initial)||!finite(joint.minimum)||!finite(joint.maximum)||
            joint.minimum>joint.maximum||joint.initial<joint.minimum-1e-12||
            joint.initial>joint.maximum+1e-12||

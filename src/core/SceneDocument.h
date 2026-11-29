@@ -15,10 +15,12 @@
 #include <QJsonObject>
 #include <QStringList>
 #include <QMap>
+#include <QPair>
 #include <QPointF>
 #include <QUuid>
 #include <QVector>
 #include <vector>
+#include <functional>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
@@ -341,6 +343,8 @@ struct Part {
     SheetMetalRelief linkedFoldedFlatRelief;
     QString componentName;
     QString occurrenceId;
+    QJsonObject subassemblyPattern74; // Reviewed local rigid-tree pattern membership.
+    QJsonObject componentPattern71; // Persistent reviewed linear or world-Z circular placement receipt (explicit refresh).
     double placementX = 0.0;
     double placementY = 0.0;
     double placementZ = 0.0;
@@ -357,6 +361,10 @@ struct Part {
     double jointTranslationMm = 0.0;
     double jointMinimumMm = 0.0, jointMaximumMm = 0.0;
     QVector<JointMotionKeyframe> jointMotionKeyframes;
+    // Optional analytic cylindrical axis/radius witness for a tree revolute joint.
+    // The world pivot and directed axis are already persisted in the joint.
+    double jointParentCylinderRadius71=0.0,jointChildCylinderRadius71=0.0;
+    bool jointPlaneAnchor74=false;
     bool hasDrawingSettings = false;
     DrawingSheetSettings drawingSettings;
     // General shape-independent modifier stack. Its stored B-rep is the exact
@@ -398,6 +406,8 @@ struct Part {
     double constrainedPolygonDepthMm = 0.0;
     SketchPlane constrainedPolygonPlane;
     QString constrainedPolygonGeometryToken;
+    QVector<SketchModel> constrainedInnerLoops70;
+    QVector<QStringList> constrainedInnerBoundaries70;
     // True for a persisted surface-only face/shell body. Solid modeling
     // features continue to require a solid and reject these bodies.
     bool isSurfaceBody = false;
@@ -1034,11 +1044,18 @@ public:
     // Retiming/ratio compilation produces persistent ordinary keyframes, NOT
     // a live gear constraint. All scene track knots and midpoints are audited.
     struct TrackTiming47 {QString joint;double start=0,scale=1;};
-    struct TrackRatio47 {QString leader,follower;double ratio=1;bool absolute=false;double leaderAnchor=0,followerAnchor=0;};
+    struct TrackRatio47 {QString leader,follower;double ratio=1;bool absolute=false;double leaderAnchor=0,followerAnchor=0;QJsonObject nominalGeometry74;};
     bool compileSceneMotion47(const QVector<TrackTiming47>& timings,const QVector<TrackRatio47>& ratios,
         bool commit,QString* report,QString* error=nullptr);
     bool reviewSceneMotionTime47(double seconds,bool commit,QString* report,QString* error=nullptr);
     // Absolute relation graph target pose, without changing saved tracks.
+    // Project-stored reviewed relationship graph (not automatically enforced by legacy joint commands).
+    bool reviewRackPinion72(const QString& pinion,const QString& rack,int teeth,double module,double tolerance,const QVector<double>& pitchPoint,quint64 revision,bool commit,QString* report,QString* error=nullptr);
+    bool reviewExternalGearPair71(const QString& leader,const QString& follower,int leaderTeeth,int followerTeeth,double module,double tolerance,quint64 revision,bool commit,QString* report,QString* error=nullptr);
+    bool storeMotionLinks64(const QVector<TrackRatio47>& links,QString* error=nullptr);
+    bool readMotionLinks64(QVector<TrackRatio47>* links,QString* error=nullptr) const;
+    bool hasMotionLinks64() const {return !motionLinks64_.isEmpty();}
+    void clearMotionLinks64();
     bool reviewLinkedPose50(const QVector<TrackRatio47>& links,const QMap<QString,double>& roots,
         bool commit,QString* report,QString* error=nullptr);
     bool createConveyorMachine46(const conveyor46::Input&,bool commit,QString* report,QString* error=nullptr);
@@ -1054,7 +1071,9 @@ public:
     bool reviseIndustrialRobot38(const QString& selected,const robot38::Dimensions& dimensions,const QString& revision,bool commit,QString* report,QString* error=nullptr);
     bool industrialRobotWorksheet38(const QString& selected,const QVector<double>& angles,double manufacturedDensity,double sleeveDensity,double payloadKg,QJsonObject* worksheet,QString* error=nullptr) const;
     bool planIndustrialRobotPose39(const QString& selected,double x,double y,double z,double roll,double pitch,double yaw,
-        const QVector<double>& seed,bool commit,QString* report,bool* overlapping,QString* error=nullptr);
+        const QVector<double>& seed,bool commit,QString* report,bool* overlapping,QString* error=nullptr,int sampleCount=9);
+    // Generated-home robot only; save ordinary joint tracks after exact sampled review of every segment.
+    bool planRobotTrajectory74(const QString& selected,const QVector<QVector<double>>& waypoints,int samples,bool commit,QString* report,QString* error=nullptr);
     bool planIndustrialRobotTarget38(const QString& selected,double x,double y,double z,bool commit,QString* report,bool* overlapping,QString* error=nullptr);
     bool createRobotArm34(const robot34::Dimensions& dimensions,QString* error=nullptr);
     bool assemblyPoseScope34(const QString& selected,QStringList* ids,QString* error=nullptr) const;
@@ -1081,11 +1100,30 @@ public:
     bool commitFaceHoleBatch60(const FaceReference& face,const QVector<QVector<double>>& centers,
                               double diameter,double depth,bool throughAll,double ligament,
                               quint64 reviewedRevision,QString* error=nullptr);
+    // Blind fastener bores on trimmed planar faces; per-hole diameter and style.
+    // Rows: world X,Y,Z, diameter, depth, style(0/1/2), head diameter, recess depth or included angle.
+    bool buildFastenerBatch63(const FaceReference& face,const QVector<QVector<double>>& rows,double ligament,TopoDS_Shape* output,QString* error=nullptr) const;
+    bool commitFastenerBatch63(const FaceReference& face,const QVector<QVector<double>>& rows,double ligament,quint64 revision,QString* error=nullptr);
+    bool buildEdgeFlange63(const FaceReference& face,int edgeIndex,double thickness,double radius,double length,double angle,TopoDS_Shape* output,QString* error=nullptr) const;
+    bool commitEdgeFlange63(const FaceReference& face,int edgeIndex,double thickness,double radius,double length,double angle,quint64 revision,QString* error=nullptr);
     bool buildMultiLoopSketch60(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
                                  double depth,const SketchPlane& plane,TopoDS_Shape* output,QString* error=nullptr) const;
     bool commitMultiLoopSketch60(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
                                  double depth,const SketchPlane& plane,quint64 reviewedRevision,QString* error=nullptr);
+    bool commitEditableMultiLoop70(const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
+                                 double depth,const SketchPlane& plane,quint64 revision,QString* error=nullptr);
+    // A resolver is called only for a changed, previously valid source when
+    // exact automatic recovery fails. It selects from the actual staged B-rep.
+    using StagedTopologySelector71 = std::function<int(const QString&,const Part&,bool,int)>;
+    using StagedMultiLoopApproval71 = std::function<bool(const TopoDS_Shape&,const QStringList&,const QStringList&,const QString&)>;
+    bool reviewEditableMultiLoop70(const QString& id,const QVector<SketchModel>& loops,const QVector<QStringList>& boundaries,
+                                 double depth,const SketchPlane& plane,quint64 revision,bool commit,
+                                 TopoDS_Shape* preview,QStringList* affected,QString* error=nullptr,
+                                 const QStringList& repairOwners={},QStringList* impactedSheets=nullptr,QString* drawingReport=nullptr,
+                                 const StagedTopologySelector71& selector={},const StagedMultiLoopApproval71& approval={},
+                                 bool repairAllAffected=false,const QStringList& fitBodies={},double requiredClearance=0.0,bool strictFit=false,bool synchronizeFamily=false);
     bool planarFaceOutline60(const FaceReference& face,QVector<QVector<double>>* output,QString* error=nullptr) const;
+    bool reviewRigidPattern64(const QString& sourceId,const QVector<double>& origin,const QVector<double>& axis,const QVector<QVector<double>>& placements,bool commit,QString* report,QString* error=nullptr);
     bool reviewExplicitPattern60(const QString& sourceId,const QVector<QVector<double>>& offsets,
                                  bool commit,QString* report,QString* error=nullptr);
     bool canReplaceProfileTarget55(const QString& targetId,QString* error=nullptr) const;
@@ -1210,6 +1248,9 @@ public:
     bool linearPatternComponentOccurrences(const QString& sourceBodyId,int instanceCount,
                                           double spacingX,double spacingY,double spacingZ,
                                           QString* error = nullptr);
+    bool detachRigidSubassemblyPattern74(const QString& selected,quint64 revision,QString* error=nullptr);
+    bool reviewRigidSubassemblyPattern74(const QString& selected,int count,const QVector<double>& step,quint64 revision,bool commit,QString* report,QString* error=nullptr);
+    bool reviewLinearComponentPattern71(const QString& selectedId,int count,const QVector<double>& spacing,quint64 revision,bool commit,QString* report,QString* error=nullptr);
     bool circularPatternComponentOccurrences(const QString& sourceBodyId,int instanceCount,
                                              double centerX,double centerY,double centerZ,
                                              double angleStepDegrees,QString* error = nullptr);
@@ -1218,6 +1259,9 @@ public:
                           double originX,double originY,double originZ,double axisX,double axisY,double axisZ,
                           double minimumDegrees,double maximumDegrees,QString* error = nullptr);
     bool driveRevoluteJoint(const QString& childBodyId,double angleDegrees,QString* error = nullptr);
+    bool bindCylinderJoint71(const FaceReference& parent,const FaceReference& child,double minimum,double maximum,quint64 revision,QString* error=nullptr,bool prismatic=false);
+    bool validateCylinderJointAnchors71(QString* error=nullptr) const;
+    bool bindRigidPlaneJoint74(const FaceReference& parent,const FaceReference& child,quint64 revision,QString* error=nullptr);
     bool addPrismaticJoint(const QString& parentBodyId,const QString& childBodyId,
                            double axisX,double axisY,double axisZ,double minimumMm,double maximumMm,
                            QString* error = nullptr);
@@ -1285,6 +1329,8 @@ public:
         mates::Vec3 axis{0,0,1};
         double initial=0,minimum=0,maximum=0;
         bool driven=true;
+        mates::Vec3 pivot{};
+        double parentRadius76=0,childRadius76=0; // Nonzero pair: persistent analytic cylindrical witnesses.
     };
     // Solve joint coordinates and closed-loop component poses as one scene
     // transaction. Zero frames are corrections relative to the present world
@@ -1391,6 +1437,12 @@ public:
     bool rebindLiveArticulatedJoint(int index,
         const QString& newParentBodyId,const QString& newChildBodyId,
         QString* error=nullptr);
+    // Batch explicit live mate endpoint reassociation, strict complete nominal fit review.
+    bool reviewLiveMateReassociation74(const QMap<int,QPair<QString,QString>>& edits,double clearance,quint64 revision,bool commit,QString* report,QString* error=nullptr);
+    // Rebind driven live joints from current coaxial faces; preserve current pose and coordinates.
+    bool reviewLiveCylinderReassociation76(const QMap<int,QPair<FaceReference,FaceReference>>& edits,double clearance,quint64 revision,bool commit,QString* report,QString* error=nullptr);
+    struct RigidFaceEdit76 {int link=0,constraint=0;FaceReference parent,child;};
+    bool reviewLiveRigidFaceReassociation76(const QVector<RigidFaceEdit76>& edits,double clearance,quint64 revision,bool commit,QString* report,QString* error=nullptr);
     bool removeLiveArticulatedNetwork();
     bool hasLiveArticulatedNetwork() const noexcept {return !liveArticulatedFixed_.isEmpty();}
     QString liveArticulatedFixedBodyId() const {return liveArticulatedFixed_;}
@@ -1432,6 +1484,10 @@ public:
     // and limited to 20 solid bodies and 51 time samples.
     bool scanAssemblyMotionAllPairs(double startSeconds,double endSeconds,int sampleCount,
                                     QVector<MotionInterferenceContact>* contacts,QString* error = nullptr) const;
+    // Read-only sampled exact fit review, including saved track knots, all solids (also hidden).
+    bool reviewMotionClearance74(double start,double end,int samples,double clearance,QString* report,QString* error=nullptr) const;
+    bool reviewAdaptiveMotionClearance75(double start,double end,int seeds,int budget,double clearance,double margin,QString* report,QString* error=nullptr) const;
+    bool reviewAdaptiveLiveClearance75(const QMap<int,double>& targets,int seeds,int budget,double clearance,double margin,bool smooth,QString* report,QString* error=nullptr) const;
     bool exportMotionContactsCsv(const QVector<MotionInterferenceContact>& contacts,
                                  const QString& path,QString* error = nullptr) const;
     bool exportMotionSamplesCsv(const QString& firstBodyId,const QString& secondBodyId,
@@ -1533,7 +1589,11 @@ public:
     bool addConstrainedPolygonExtrusion(const SketchModel& sketch,const QStringList& boundaryPointIds,
                                         double depth,QString* error = nullptr,const SketchPlane& plane = {});
     bool updateConstrainedPolygonExtrusion(const QString& partId,const SketchModel& sketch,
-                                           const QStringList& boundaryPointIds,double depth,QString* error = nullptr,const SketchPlane& plane = {});
+                                           const QStringList& boundaryPointIds,double depth,QString* error = nullptr);
+    // Omitting the plane preserves the saved datum; supplying one explicitly
+    // allows a reviewed relocation through the canvas.
+    bool updateConstrainedPolygonExtrusion(const QString& partId,const SketchModel& sketch,
+                                           const QStringList& boundaryPointIds,double depth,QString* error,const SketchPlane& plane);
     // Sprint 27: stage 1-16 edited sketch roots and ALL linked descendants in
     // memory. Preview computes drawing/assembly impacts; commit makes ONE undo
     // checkpoint only after all B-reps and dependencies are valid. These APIs
@@ -1954,6 +2014,9 @@ public:
     StandardsCheckReport checkStandards(StandardsProfile profile) const;
 
 private:
+    bool synchronizeComponentOccurrencesImpl74(const QString& source,QString* error,bool deferAnchorCheck);
+    bool reviewComponentSynchronizationImpl74(const QString& source,bool commit,QString* report,QString* error,bool deferAnchorCheck);
+    bool normalizeTransmissionLinks74(QVector<TrackRatio47>* links,QString* error) const;
     bool validateJointMotionKeyframesBatch(
         const QMap<QString,QVector<JointMotionKeyframe>>& tracks,
         bool* changed,QString* report,QString* error) const;
@@ -1980,8 +2043,10 @@ private:
         QString liveArticulatedFixed;
         QVector<ArticulatedNetworkJoint> liveArticulatedJoints;
         QMap<QString,mates::Transform> liveArticulatedReferencePoses;
+        QJsonObject motionLinks64;
     };
     QVector<Part> parts_;
+    QJsonObject motionLinks64_;
     QString liveRigidMateFixed_;
     QVector<AssemblyNetworkMate> liveRigidMates_;
     QString liveArticulatedFixed_;
@@ -2008,12 +2073,13 @@ private:
         bool rejectUnsafeNominal) const;
     // Recompute all downstream linked Boolean bodies in insertion order. A
     // failed descendant stops the entire transaction before a checkpoint.
-    bool propagateLinkedBodies(QVector<Part>* staged,QString* error) const;
+    bool propagateLinkedBodies(QVector<Part>* staged,QString* error,const StagedTopologySelector71& selector={}) const;
     bool setNamedParametersWithLinks(const QString& partId,const QMap<QString,double>& values,
                                      const QMap<QString,ParameterLink>& links,bool allowEmpty,
                                      QString* error,const QMap<QString,QString>* replacementFormulas=nullptr,
                                      const QString* selectedConfiguration=nullptr);
     QString uniqueName(const QString& base) const;
+    static bool transformSubassemblyMember76(const Part& master, const QVector<double>& step, int count, int ordinal, Part* out, QString* error);
     static bool validShape(const TopoDS_Shape& shape, QString* error);
     bool addSweepProfile(bool circular,bool elliptical,double width,double height,double pathLength,double lateralOffset,
                          double verticalRise,QString* error);

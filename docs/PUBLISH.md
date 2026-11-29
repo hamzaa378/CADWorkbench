@@ -1,3 +1,13 @@
+# Current private GitHub publication checkpoint
+
+Mega A+B Final HF2 — HF3 UI Verified (29 November 2026): 130/130 native CTests and 44/44 combined live UI cases. See [the current release record](MEGA_AB_VERIFIED_RELEASE.md) and [sanitized results](MEGA_AB_VERIFIED_RELEASE.json). Publication metadata is updated; native source and build scripts are unchanged. Preserve the original tested HF2 source ZIP and executable. The historical HF3 overlay only accepts the original pins.
+
+For this snapshot, use a separate branch of the existing **private** repository. Extract the ZIP into a fresh folder, verify with `python -B VERIFY_SOURCE.py`, copy repository contents (including dotfiles but never overwrite `.git`), stage all tracked release files, verify `python -B VERIFY_SOURCE.py --git-index`, then commit and push. Review historical paths and licensing before changing visibility. Suggested commit: `Release verified Mega A+B engineering checkpoint (HF2/HF3)`. Do not force-push or delete the working build.
+
+---
+
+Historical material follows.
+
 > Use a separate development branch or standalone source directory. Do not replace the verified Sprint 44 tag or claim the new application is verified.
 
 # Update your existing CADWorkbench repository

@@ -1,0 +1,21 @@
+{
+  "scope": "local portable/offline checks only",
+  "python_discovered": 1302,
+  "python_pass": 1299,
+  "python_failed": 0,
+  "python_skipped": 3,
+  "gcc_full_portable_pass": 121,
+  "gcc_full_portable_fail": 0,
+  "focused_clang_pass": 1,
+  "focused_assertions_each_compiler": 19752,
+  "adaptive_gcc_checks": 88,
+  "adaptive_clang_checks": 88,
+  "static_source_files": 774,
+  "native_ctest_inventory": 130,
+  "native_windows_build": "NOT_RUN",
+  "native_windows_ctest": "NOT_RUN",
+  "live_ui_executed": 0,
+  "live_ui_planned": 44,
+  "linux_cmake_configure": "BLOCKED_WINDOWS_ONLY",
+  "protected_baseline": "Sprint 65 HF1 CompileFix1"
+}

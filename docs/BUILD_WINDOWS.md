@@ -1,4 +1,4 @@
-> Sprint 62 is source-only; next native gate is Sprint 65. Preserve the verified Sprint 51 HF2 build and do not use its build directory for this candidate. The instructions below are for a later, separately authorized fresh build.
+> Sprint 65 candidate: use [the isolated Sprint 65 gate](SPRINT65_NATIVE_DELTA_GATE.md). The older instructions below are historical; do not reuse the S51 build directory.
 
 # Windows build from source
 

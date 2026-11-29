@@ -47,6 +47,7 @@ add_library(cadcore STATIC
     src/core/DocumentRecoveryCheckpoint.h
     src/core/DocumentRecoveryCheckpoint.cpp
     src/core/AdaptiveMotionScan.h
+    src/core/JointReassociation75.h
     src/core/SimultaneousProximity.h
     src/core/MotionSweptClearance.h
     src/core/RigidMotionSpeedBound.h
@@ -278,7 +279,8 @@ target_link_libraries(CADWorkbench PRIVATE
 target_compile_definitions(CADWorkbench PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN CADWORKBENCH_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     # UTF-8 source includes the degree/delta symbols used in tool dialogs.
-    target_compile_options(cadcore PRIVATE /utf-8 /W4)
+    # SceneDocument.cpp now also exceeds the standard MSVC COFF section limit.
+    target_compile_options(cadcore PRIVATE /utf-8 /W4 /bigobj)
     # MainWindow.cpp is an extremely large Qt translation unit. MSVC's standard
     # COFF object section limit is insufficient (C1128); /bigobj is supported
     # by VS2026 and is target-scoped, never a compiler-wide workaround.
