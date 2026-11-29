@@ -27,6 +27,7 @@
 #include <gp_Dir.hxx>
 
 namespace cad {
+namespace neutral49 { struct Move; }
 namespace robot34 { struct Dimensions; }
 namespace shaft35 { struct Dimensions; }
 namespace cartesian37 { struct Dimensions; }
@@ -341,6 +342,7 @@ struct Part {
     QString linkedFoldedFlatSourceToken;
     QVector<double> linkedFoldedFlatKFactors;
     SheetMetalRelief linkedFoldedFlatRelief;
+    QJsonObject perforatedSheet80; // Derived exact folded/flat role and bounded hole recipe.
     QString componentName;
     QString occurrenceId;
     QJsonObject subassemblyPattern74; // Reviewed local rigid-tree pattern membership.
@@ -1134,6 +1136,23 @@ public:
                          bool keepInsideCutter,QString* error = nullptr);
     bool splitSurfaceBodyBySolid(const QString& surfaceBodyId,const QString& cutterSolidId,
                                  QString* error = nullptr);
+    // Build an independent perforated folded/flat manufacturing pair from a current recipe.
+    // Destination must be empty; source remains unchanged. No associative linkage is claimed.
+    bool preparePerforatedSheet79(const QString& sourceId,const QVector<QVector<double>>& holeRows,
+        double k,double edgeMargin,double bendMargin,double web,SceneDocument* destination,
+        QString* report,QString* error=nullptr) const;
+    // Two linked manufacturing alternatives in an isolated recipe project.
+    bool prepareNominalStock80(const std::vector<neutral49::Move>& moves,double safe,double depth,
+        double width,double length,double thickness,double radius,double flute,SceneDocument* destination,
+        QString* report,QString* error=nullptr) const;
+    // Continue an ideal cutting preview on an actual aligned single stock solid.
+    bool prepareCadStock82(const QString& stockId,const std::vector<neutral49::Move>& moves,double safe,double depth,
+        double radius,double flute,SceneDocument* destination,QString* report,QString* error=nullptr) const;
+    // Read-only geometric target/stock comparison; optional independent difference bodies.
+    bool prepareStockComparison81(const QString& targetId,const QString& stockId,
+        SceneDocument* destination,QString* report,QString* error=nullptr) const;
+    bool updatePerforatedSheet80(const QString& sourceId,const QVector<QVector<double>>& rows,
+        double k,double edge,double bend,double web,QString* report,QString* error=nullptr);
     bool addFoldedSheetMetal(const QVector<double>& straightFlangeLengthsMm,double sheetWidthMm,
                              double thicknessMm,const QVector<FoldedSheetBend>& bends,
                              QString* error = nullptr);
@@ -2014,6 +2033,10 @@ public:
     StandardsCheckReport checkStandards(StandardsProfile profile) const;
 
 private:
+    bool prepareStockFromShape82(const TopoDS_Shape& source,const std::vector<neutral49::Move>& moves,double safe,double depth,
+        double width,double length,double thickness,double radius,double flute,SceneDocument* destination,
+        QString* report,QString* error) const;
+    bool rebuildPerforatedSheet80(const Part& source,const Part& child,TopoDS_Shape* shape,QString* error) const;
     bool synchronizeComponentOccurrencesImpl74(const QString& source,QString* error,bool deferAnchorCheck);
     bool reviewComponentSynchronizationImpl74(const QString& source,bool commit,QString* report,QString* error,bool deferAnchorCheck);
     bool normalizeTransmissionLinks74(QVector<TrackRatio47>* links,QString* error) const;

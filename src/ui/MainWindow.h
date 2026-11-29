@@ -240,6 +240,13 @@ private:
     void showComponentSync48();
     void showDrawingRefresh48();
     void showDrillPath48();
+    void reviewSurfaceSewing78();
+    void reviewPlaneSplit78();
+    void reviewPlaneRegions81();
+    void reviewCadBorePath81();
+    void reviewStockComparison81();
+    void reviewSheetLayout78();
+    void reviewFixturePath78();
     void showFacing49();
     void showPocket50();
     void showContour52();

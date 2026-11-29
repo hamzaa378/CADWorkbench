@@ -1,4 +1,13 @@
 #include "MainWindow.h"
+#include "core/HoleTable.h"
+#include "core/Manufacturing81.h"
+#include <gp_Pln.hxx>
+#include <algorithm>
+#include <cmath>
+#include "core/ManufacturingStock80.h"
+#include <BRepBuilderAPI_Transform.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Trsf.hxx>
 #include "core/ConfigurationSweep49.h"
 #include "core/NeutralMachining49.h"
 #include "core/NeutralPocket50.h"
@@ -103,4 +112,209 @@ void MainWindow::showContour52(){
  auto invalidate=[&]{save->setEnabled(false);text->clear();};for(auto* f:fields)connect(f,&QDoubleSpinBox::valueChanged,&d,invalidate);connect(direction,&QComboBox::currentIndexChanged,&d,invalidate);invalidate();
  connect(review,&QPushButton::clicked,&d,[&]{invalidate();cad::machining52::Contour f{fields[0]->value(),fields[1]->value(),fields[2]->value(),fields[3]->value(),fields[4]->value(),fields[5]->value(),fields[6]->value(),fields[7]->value(),fields[8]->value(),fields[9]->value(),fields[10]->value(),fields[11]->value(),fields[12]->value(),fields[13]->value(),direction->currentIndex()==0};std::string why;if(!cad::machining52::contour(f,&plan,&why)){text->setPlainText(QString::fromStdString(why));return;}text->setPlainText(QStringLiteral("UNISSUED: %1 moves, %2 mm travel, %3 s ideal motion. No fixture, spindle or engagement validation.").arg(static_cast<qulonglong>(plan.moves.size())).arg(plan.distance,0,'f',3).arg(plan.seconds,0,'f',3));save->setEnabled(true);});
  connect(save,&QPushButton::clicked,&d,[&]{if(!save->isEnabled())return;auto path=QFileDialog::getSaveFileName(&d,"Export unissued contour path","contour-review.csv","CSV (*.csv)");if(path.isEmpty())return;if(!path.endsWith(".csv",Qt::CaseInsensitive))path+=".csv";QByteArray bytes("move,x_mm,y_mm,z_mm,rate_mm_min,status\n");for(const auto& m:plan.moves)bytes+=QStringLiteral("%1,%2,%3,%4,%5,UNISSUED_NOMINAL\n").arg(QString::fromStdString(m.kind)).arg(m.x,0,'g',17).arg(m.y,0,'g',17).arg(m.z,0,'g',17).arg(m.rate,0,'g',17).toUtf8();if(!write49(path,document_.path(),bytes))text->appendPlainText("Export failed; choose a normal sidecar CSV.");});connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);d.exec();
+}
+
+// Mega C Pass 1: standalone reviewed operations; legacy command semantics unchanged.
+#include "core/SurfaceModeling.h"
+#include <TopoDS.hxx>
+#include <gp_Dir.hxx>
+#include <gp_Pnt.hxx>
+#include "core/ManufacturingReview78.h"
+#include <Bnd_Box.hxx>
+#include <BRepBndLib.hxx>
+#include <Standard_Failure.hxx>
+#include <QInputDialog>
+#include <QLineEdit>
+#include <QByteArray>
+#include <QStringList>
+namespace {
+bool rows78(const QString& text,int columns,std::vector<std::vector<double>>* rows){
+    std::vector<std::vector<double>> result;
+    for(const auto& line:text.split('\n')){if(line.trimmed().isEmpty())continue;if(result.size()>=200)return false;const auto fields=line.split(',');if(columns==0?(fields.size()!=4&&fields.size()!=6):fields.size()!=columns)return false;std::vector<double> row;for(const auto& field:fields){bool ok=false;const double v=field.trimmed().toDouble(&ok);if(!ok||!std::isfinite(v))return false;row.push_back(v);}result.push_back(std::move(row));}
+    *rows=std::move(result);return true;
+}
+}
+void MainWindow::reviewSurfaceSewing78(){
+    const auto ids=selectedIds();if(ids.isEmpty()||ids.size()>100){reportError("Surface seam review","Select 1–100 surface bodies.");return;}
+    const auto serial=document_.documentRevisionSerial();std::vector<TopoDS_Shape> shapes;
+    for(const auto& id:ids){const auto* p=document_.find(id);if(!p||!p->isSurfaceBody){reportError("Surface seam review","Select only surface bodies.");return;}shapes.push_back(p->shape);}
+    bool ok=false;const double tol=QInputDialog::getDouble(this,"Surface seam review","Sewing tolerance (mm)",.01,.000001,1,6,&ok);if(!ok)return;
+    const double gap=QInputDialog::getDouble(this,"Surface seam review","Sampled positional limit (mm)",.01,.000001,1,6,&ok);if(!ok)return;
+    const double angle=QInputDialog::getDouble(this,"Surface seam review","Sampled tangent-plane angle limit (degrees)",1,0,90,3,&ok);if(!ok)return;
+    const int n=QInputDialog::getInt(this,"Surface seam review","Samples per shared edge",11,3,101,1,&ok);if(!ok)return;
+    if(serial!=document_.documentRevisionSerial()){reportError("Surface seam review","Document changed; reopen review.");return;}
+    TopoDS_Shell candidate;QString report,issue;if(!cad::reviewSewnSurface78(shapes,tol,gap,angle,n,&candidate,&report,&issue)){reportError("Surface seam review",issue);return;}
+    QDialog d(this);d.setObjectName("C78SewReviewDialog");d.setWindowTitle("Detached sewn shell review");d.resize(780,580);auto* layout=new QVBoxLayout(&d);note49("Review the diagnostics before accepting. Sharp seams or unresolved samples may be intentional; acceptance creates a new independent surface, not a certified G1 shell.",d,layout);auto* text=report49(d,layout);text->setPlainText(report);auto* buttons=new QDialogButtonBox(QDialogButtonBox::Cancel,&d);auto* create=buttons->addButton("Create reviewed shell...",QDialogButtonBox::AcceptRole);layout->addWidget(buttons);connect(create,&QPushButton::clicked,&d,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);if(d.exec()!=QDialog::Accepted)return;
+    const QString name=QInputDialog::getText(this,"Create reviewed shell","New independent surface name",QLineEdit::Normal,"Reviewed Sewn Shell",&ok);if(!ok)return;
+    if(serial!=document_.documentRevisionSerial()){reportError("Surface seam review","Document changed; no candidate committed.");return;}
+    if(!document_.addSurfaceBody(name,candidate,&issue)){reportError("Surface seam review",issue);return;}refresh(true);
+}
+void MainWindow::reviewSheetLayout78(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Sheet layout","Select one current folded sheet body.");return;}const auto serial=document_.documentRevisionSerial();QVector<double> flanges;double width=0,thickness=0;QVector<cad::FoldedSheetBend> bends;bool current=false;
+    if(!document_.foldedSheetMetalDefinition(ids.first(),&flanges,&width,&thickness,&bends,&current)||!current){reportError("Sheet layout","Select a current saved folded sheet definition.");return;}
+    QJsonObject previous;for(const auto& p:document_.parts())if(p.linkedFoldedFlatSourceId==ids.first()&&!p.perforatedSheet80.isEmpty()){previous=p.perforatedSheet80;break;}
+    QStringList priorRows;for(const auto& row:previous.value("rows").toArray()){QStringList fields;for(const auto& v:row.toArray())fields<<QString::number(v.toDouble(),'g',17);priorRows<<fields.join(",");}
+    bool ok=false;const double k=QInputDialog::getDouble(this,"Sheet layout","Shop K-factor",previous.value("k").toDouble(.33),0,1,4,&ok);if(!ok)return;
+    const double edge=QInputDialog::getDouble(this,"Sheet layout","Minimum hole-to-outer-edge clearance (mm)",previous.value("edge").toDouble(2),0,10000,3,&ok);if(!ok)return;
+    const double bend=QInputDialog::getDouble(this,"Sheet layout","Minimum hole-to-bend-zone clearance (mm)",previous.value("bend").toDouble(3),0,10000,3,&ok);if(!ok)return;
+    const double web=QInputDialog::getDouble(this,"Sheet layout","Minimum hole-to-hole web (mm)",previous.value("web").toDouble(2),0,10000,3,&ok);if(!ok)return;
+    const auto input=QInputDialog::getMultiLineText(this,"Proposed holes","One row per cut: flange (1-based), along mm, across mm, diameter mm. Optional two extra values: slot end-centre separation mm, angle degrees from along-flange. Overall slot length = diameter + separation. Blank for no cuts.",priorRows.join('\n'),&ok);if(!ok)return;
+    std::vector<std::vector<double>> rows;if(!rows78(input,0,&rows)){reportError("Sheet layout","Invalid hole rows.");return;}std::vector<cad::review78::Hole> holes;
+    for(const auto& row:rows){if(row[0]<1||row[0]>flanges.size()||std::floor(row[0])!=row[0]){reportError("Sheet layout","Invalid flange number.");return;}holes.push_back({static_cast<size_t>(row[0])-1,row[1],row[2],row[3],row.size()==6?row[4]:0.,row.size()==6?row[5]:0.});}
+    std::vector<cad::review78::Bend> bs;for(const auto& b:bends)bs.push_back({b.angleDegrees,b.insideRadiusMm,k});cad::review78::Layout flat;std::string why;std::vector<double> lengths(flanges.cbegin(),flanges.cend());std::vector<cad::review78::FlatHole> mapped;std::string dxf;
+    if(!cad::review78::develop(lengths,bs,width,thickness,&flat,&why)||!cad::review78::holes(flat,holes,edge,bend,web,&mapped,&why)||!cad::review78::flatDxf(flat,holes,edge,bend,web,&dxf,&why)){reportError("Sheet layout",QString::fromStdString(why));return;}
+    cad::MultiBendFlatPattern established;QString issue;if(!cad::calculateFoldedSheetFlatPattern(flanges,width,thickness,bends,k,&established,&issue)||std::abs(established.flatLengthMm-flat.length)>std::max(1e-7,flat.length*1e-10)){reportError("Sheet layout","Independent development disagrees with stored sheet calculation. "+issue);return;}
+    QString report=QStringLiteral("REVIEW ONLY: flat %1 × %2 mm; K=%3. Proposed circular holes and slots are not yet cut in the folded solid.\n").arg(flat.length,0,'f',4).arg(flat.width,0,'f',4).arg(k);
+    for(const auto& z:flat.zones)report+=QStringLiteral("%1 %2: %3 to %4 mm\n").arg(z.bend?QStringLiteral("Bend"):QStringLiteral("Flange")).arg(static_cast<qulonglong>(z.index+1)).arg(z.start,0,'f',4).arg(z.end,0,'f',4);
+    for(const auto& h:mapped)report+=QStringLiteral("Cut: X %1, Y %2, diameter %3 mm, slot span %4 mm, angle %5 deg\n").arg(h.x,0,'f',4).arg(h.y,0,'f',4).arg(h.diameter,0,'f',4).arg(h.span).arg(h.angle);
+    QDialog d(this);d.setObjectName("C78SheetLayoutDialog");d.setWindowTitle("Developed sheet review");d.resize(760,580);auto* layout=new QVBoxLayout(&d);auto* text=report49(d,layout);text->setPlainText(report);auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&d);auto* save=buttons->addButton("Export review DXF...",QDialogButtonBox::ActionRole);auto* linked=buttons->addButton("Create/update linked pair in this project...",QDialogButtonBox::ActionRole);linked->setObjectName("C80LinkedPairButton");linked->setEnabled(!holes.empty()&&holes.size()<=32);auto* solids=buttons->addButton("Create perforated folded and flat project...",QDialogButtonBox::ActionRole);solids->setObjectName("C79PerforatedPairButton");solids->setEnabled(!holes.empty()&&holes.size()<=32);layout->addWidget(buttons);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    connect(linked,&QPushButton::clicked,&d,[&]{
+        if(serial!=document_.documentRevisionSerial()){reportError("Linked sheet pair","Document changed; reopen review.");return;}
+        QVector<QVector<double>> inputRows;for(const auto& row:rows){QVector<double> values;for(double v:row)values.append(v);inputRows.append(values);}
+        if(QMessageBox::question(&d,"Linked sheet pair","Create or replace the two linked alternatives in this isolated recipe project? The source recipe will be hidden but editable from the browser. Subsequent compatible recipe edits regenerate both alternatives.")!=QMessageBox::Yes)return;
+        QString result,problem;if(!document_.updatePerforatedSheet80(ids.first(),inputRows,k,edge,bend,web,&result,&problem)){reportError("Linked sheet pair",problem);return;}
+        d.accept();refresh(true);statusBar()->showMessage("Linked perforated folded and flat alternatives updated.",9000);
+    });
+    connect(solids,&QPushButton::clicked,&d,[&]{
+        if(serial!=document_.documentRevisionSerial()){reportError("Sheet layout","Document changed; reopen review.");return;}
+        QVector<QVector<double>> inputRows;for(const auto& row:rows){QVector<double> values;for(double v:row)values.append(v);inputRows.append(values);}
+        cad::SceneDocument candidate;QString result,problem;
+        if(!document_.preparePerforatedSheet79(ids.first(),inputRows,k,edge,bend,web,&candidate,&result,&problem)){reportError("Perforated sheet",problem.isEmpty()?QStringLiteral("Kernel could not build the perforated pair."):problem);return;}
+        if(QMessageBox::question(&d,"C79 manufacturing pair",result+QStringLiteral("\nSave the two independent solid alternatives as a new CADWorkbench project?"))!=QMessageBox::Yes)return;
+        auto target=QFileDialog::getSaveFileName(&d,"Save independent perforated sheet project","perforated-sheet.cadscene","CADWorkbench (*.cadscene)");if(target.isEmpty())return;if(!target.endsWith(".cadscene",Qt::CaseInsensitive))target+=".cadscene";
+        if(serial!=document_.documentRevisionSerial()||QFileInfo::exists(target)||QFileInfo(target).isSymLink()||!candidate.saveAs(target,&problem)){reportError("Perforated sheet","Choose a new file; original project preserved. "+problem);return;}
+        text->appendPlainText(result+QStringLiteral("\nSaved: ")+target);
+    });
+    connect(save,&QPushButton::clicked,&d,[&]{if(serial!=document_.documentRevisionSerial()){reportError("Sheet layout","Document changed; reopen review.");return;}auto path=QFileDialog::getSaveFileName(&d,"Export unissued sheet layout","sheet-layout-review.dxf","DXF (*.dxf)");if(path.isEmpty())return;if(!path.endsWith(".dxf",Qt::CaseInsensitive))path+=".dxf";if(serial!=document_.documentRevisionSerial()||QFileInfo::exists(path)||!write49(path,document_.path(),QByteArray::fromStdString(dxf)))reportError("Sheet layout","Choose a new DXF filename; could not export current review.");});d.exec();
+}
+void MainWindow::reviewFixturePath78(){
+    const auto fixtureIds=selectedIds();const auto serial=document_.documentRevisionSerial();
+    const auto path=QFileDialog::getOpenFileName(this,"Open nominal toolpath CSV",QString(),"CSV (*.csv)");if(path.isEmpty())return;QFile f(path);if(!f.open(QIODevice::ReadOnly)||f.size()>8*1024*1024){reportError("Fixture review","Cannot read bounded path CSV.");return;}
+    const auto lines=f.readAll().split('\n');if(lines.isEmpty()||lines.first().trimmed()!="move,x_mm,y_mm,z_mm,rate_mm_min,status"){reportError("Fixture review","Expected CADWorkbench nominal path CSV.");return;}
+    std::vector<cad::neutral49::Move> moves;for(qsizetype i=1;i<lines.size();++i){const auto line=lines[i].trimmed();if(line.isEmpty())continue;const auto c=line.split(',');if(c.size()!=6||c[5]!="UNISSUED_NOMINAL"||moves.size()>=20000){reportError("Fixture review","Invalid or oversized nominal move inventory.");return;}double v[4];for(int j=0;j<4;++j){bool ok=false;v[j]=c[j+1].toDouble(&ok);if(!ok||!std::isfinite(v[j])){reportError("Fixture review","Invalid move numeric value.");return;}}moves.push_back({c[0].toStdString(),v[0],v[1],v[2],v[3]});}
+    bool ok=false;const double safe=QInputDialog::getDouble(this,"Fixture review","Authored clearance Z (mm)",10,1,1000,4,&ok);if(!ok)return;
+    const double depth=QInputDialog::getDouble(this,"Fixture review","Maximum allowed depth (mm)",3,.0001,1000,4,&ok);if(!ok)return;
+    const double r=QInputDialog::getDouble(this,"Fixture review","Tool/holder envelope radius (mm)",5,.0001,1000,4,&ok);if(!ok)return;
+    const double h=QInputDialog::getDouble(this,"Fixture review","Envelope height above tool tip (mm)",50,.0001,1000,4,&ok);if(!ok)return;
+    const double margin=QInputDialog::getDouble(this,"Fixture review","Additional clearance margin (mm)",1,0,1000,4,&ok);if(!ok)return;
+    std::vector<cad::review78::Box> boxes;QStringList fixtureNames;
+    const bool useCad=!fixtureIds.isEmpty()&&QMessageBox::question(this,"CAD fixture envelopes","Use the selected solid bodies as fixtures? Enter the world origin and X/Z directions of the toolpath stock frame. Otherwise use manual boxes.")==QMessageBox::Yes;
+    if(useCad){
+        if(fixtureIds.size()>64||serial!=document_.documentRevisionSerial()){reportError("Fixture review","Invalid or changed fixture selection.");return;}
+        const auto originText=QInputDialog::getText(this,"Stock frame","Stock origin X,Y,Z (mm); stock X direction (3 values); stock Z direction (3 values)",QLineEdit::Normal,"0,0,0,1,0,0,0,0,1",&ok);if(!ok)return;
+        std::vector<std::vector<double>> origins;if(!rows78(originText,9,&origins)||origins.size()!=1){reportError("Fixture review","Invalid stock origin.");return;}
+        const auto& o=origins.front();cad::stock80::Frame frame;std::string frameError;
+        if(!cad::stock80::frame({o[0],o[1],o[2]},{o[3],o[4],o[5]},{o[6],o[7],o[8]},&frame,&frameError)){reportError("Fixture review",QString::fromStdString(frameError));return;}
+        try{gp_Trsf toStock;toStock.SetTransformation(gp_Ax3(gp_Pnt(frame.origin[0],frame.origin[1],frame.origin[2]),gp_Dir(frame.z[0],frame.z[1],frame.z[2]),gp_Dir(frame.x[0],frame.x[1],frame.x[2])));
+        for(const auto& id:fixtureIds){const auto* p=document_.find(id);if(!p||p->isSurfaceBody||p->shape.IsNull()){reportError("Fixture review","Every selected fixture must be a solid body.");return;}
+            BRepBuilderAPI_Transform placed(p->shape,toStock,true);if(!placed.IsDone()){reportError("Fixture review","Stock coordinate transform failed.");return;}
+            Bnd_Box b;BRepBndLib::AddOptimal(placed.Shape(),b,false,true);if(b.IsVoid()||b.IsOpen()){reportError("Fixture review","Fixture bounds are unbounded.");return;}
+            double x,y,z,u,v,w;b.Get(x,y,z,u,v,w);boxes.push_back({{x,y,z},{u,v,w}});fixtureNames<<p->name;
+        }}catch(const Standard_Failure& e){reportError("Fixture review",QString::fromUtf8(e.what()));return;}
+    }else{
+        const auto input=QInputDialog::getMultiLineText(this,"Fixture boxes","One fixture per line: Xmin,Ymin,Zmin,Xmax,Ymax,Zmax (same stock frame as path)",QString(),&ok);if(!ok)return;std::vector<std::vector<double>> rows;if(!rows78(input,6,&rows)){reportError("Fixture review","Invalid fixture rows.");return;}
+        for(const auto& b:rows)boxes.push_back({{b[0],b[1],b[2]},{b[3],b[4],b[5]}});
+    }
+    if(serial!=document_.documentRevisionSerial()){reportError("Fixture review","Document changed; reopen review.");return;}
+    std::vector<cad::review78::Hit> hits;std::string why;
+    if(!cad::review78::fixtures(moves,safe,depth,r,h,margin,boxes,&hits,&why)){reportError("Fixture review",QString::fromStdString(why));return;}
+    QString report=QStringLiteral("UNISSUED: %1 moves, %2 fixture boxes, %3 conservative possible contact events.\nAll linear segments checked, including approach and retract. Not a machine collision or cutting simulation.\n").arg(static_cast<qulonglong>(moves.size())).arg(static_cast<qulonglong>(boxes.size())).arg(static_cast<qulonglong>(hits.size()));
+    if(useCad)for(qsizetype i=0;i<fixtureNames.size();++i){const auto& b=boxes[static_cast<size_t>(i)];report+=QStringLiteral("Fixture %1: %2, stock-frame bounds (%3,%4,%5)–(%6,%7,%8)\n").arg(i+1).arg(fixtureNames[i]).arg(b.lo[0]).arg(b.lo[1]).arg(b.lo[2]).arg(b.hi[0]).arg(b.hi[1]).arg(b.hi[2]);}
+    for(const auto& hit:hits)report+=QStringLiteral("Move %1, fixture %2, first envelope entry fraction %3\n").arg(static_cast<qulonglong>(hit.move)).arg(static_cast<qulonglong>(hit.fixture)).arg(hit.fraction,0,'g',10);
+    QDialog d(this);d.setObjectName("C78FixtureReviewDialog");d.setWindowTitle("Continuous nominal fixture envelope review");d.resize(800,580);auto* layout=new QVBoxLayout(&d);auto* text=report49(d,layout);text->setPlainText(report);auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&d);auto* preview=buttons->addButton("Simulate ideal rectangular stock...",QDialogButtonBox::ActionRole);preview->setObjectName("C80StockPreviewButton");preview->setEnabled(moves.size()<=512);auto* actualStock=buttons->addButton("Continue on actual CAD stock...",QDialogButtonBox::ActionRole);actualStock->setObjectName("C82ActualStockButton");actualStock->setEnabled(moves.size()<=512);layout->addWidget(buttons);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    connect(preview,&QPushButton::clicked,&d,[&]{
+        if(serial!=document_.documentRevisionSerial()){reportError("Stock preview","Document changed; reopen review.");return;}
+        bool accepted=false;const auto inputs=QInputDialog::getText(&d,"Ideal stock preview","Stock X, Y, thickness, flat-end cutter radius, flute length (mm). Stock origin is top lower-left; preview does not validate fixture or holder collision.",QLineEdit::Normal,"100,80,10,3,10",&accepted);if(!accepted)return;
+        std::vector<std::vector<double>> rows;if(!rows78(inputs,5,&rows)||rows.size()!=1){reportError("Stock preview","Enter five finite dimensions.");return;}
+        const auto& v=rows[0];cad::SceneDocument result;QString details,problem;
+        if(!document_.prepareNominalStock80(moves,safe,depth,v[0],v[1],v[2],v[3],v[4],&result,&details,&problem)){reportError("Stock preview",problem.isEmpty()?QStringLiteral("Kernel could not complete bounded stock preview."):problem);return;}
+        if(QMessageBox::question(&d,"Unissued stock preview",details+QStringLiteral("\nSave an independent geometry project?"))!=QMessageBox::Yes)return;
+        auto target=QFileDialog::getSaveFileName(&d,"Save ideal machined stock project","machined-stock-preview.cadscene","CADWorkbench (*.cadscene)");if(target.isEmpty())return;if(!target.endsWith(".cadscene",Qt::CaseInsensitive))target+=".cadscene";
+        if(serial!=document_.documentRevisionSerial()||QFileInfo::exists(target)||QFileInfo(target).isSymLink()||!result.saveAs(target,&problem)){reportError("Stock preview","Choose a new file; source preserved. "+problem);return;}text->appendPlainText(details+QStringLiteral("\nSaved: ")+target);
+    });
+    connect(actualStock,&QPushButton::clicked,&d,[&]{
+        if(serial!=document_.documentRevisionSerial()){reportError("Actual stock preview","Document changed; reopen review.");return;}
+        QStringList labels,ids;for(const auto& p:document_.parts())if(!p.isSurfaceBody&&!p.shape.IsNull()){labels<<p.name+" ["+p.id+"]";ids<<p.id;}
+        if(labels.isEmpty()){reportError("Actual stock preview","Open a stock solid in the current scene.");return;}
+        bool accepted=false;const auto label=QInputDialog::getItem(&d,"Actual stock preview","Stock must already be in the toolpath frame (Xmin=0, Ymin=0, Zmax=0). Choose the stock, not a fixture.",labels,0,false,&accepted);if(!accepted)return;
+        const auto index=labels.indexOf(label);if(index<0||serial!=document_.documentRevisionSerial())return;
+        if(useCad&&fixtureIds.contains(ids.at(index))){reportError("Actual stock preview","Stock was included in the fixture inventory; reopen review with separate fixture selection.");return;}
+        const auto values=QInputDialog::getText(&d,"Actual stock cutter","Flat-end cutter radius, flute length (mm)",QLineEdit::Normal,"3,10",&accepted);if(!accepted)return;
+        std::vector<std::vector<double>> dimensions;if(!rows78(values,2,&dimensions)||dimensions.size()!=1){reportError("Actual stock preview","Enter two finite dimensions.");return;}
+        cad::SceneDocument result;QString details,problem;
+        if(serial!=document_.documentRevisionSerial()||!document_.prepareCadStock82(ids.at(index),moves,safe,depth,dimensions[0][0],dimensions[0][1],&result,&details,&problem)){reportError("Actual stock preview",problem);return;}
+        if(QMessageBox::question(&d,"Unissued actual stock preview",details+QStringLiteral("\nSave an independent geometry project?"))!=QMessageBox::Yes)return;
+        auto target=QFileDialog::getSaveFileName(&d,"Save continued machined stock project","continued-stock.cadscene","CADWorkbench (*.cadscene)");if(target.isEmpty())return;if(!target.endsWith(".cadscene",Qt::CaseInsensitive))target+=".cadscene";
+        if(serial!=document_.documentRevisionSerial()||QFileInfo::exists(target)||QFileInfo(target).isSymLink()||!result.saveAs(target,&problem)){reportError("Actual stock preview","Choose a new file; source preserved. "+problem);return;}text->appendPlainText(details+QStringLiteral("\nSaved: ")+target);
+    });d.exec();
+}
+
+void MainWindow::reviewPlaneSplit78(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Plane split","Select one independent surface face or shell body.");return;}const auto serial=document_.documentRevisionSerial();const auto* body=document_.find(ids.first());if(!body||!body->isSurfaceBody||body->shape.IsNull()||(body->shape.ShapeType()!=TopAbs_FACE&&body->shape.ShapeType()!=TopAbs_SHELL)){reportError("Plane split","This operation accepts one valid face or shell.");return;}const auto face=body->shape;
+    bool ok=false;const auto input=QInputDialog::getText(this,"Plane split","Plane point X,Y,Z (mm), then normal X,Y,Z (six comma-separated values)",QLineEdit::Normal,"0,0,0,1,0,0",&ok);if(!ok)return;std::vector<std::vector<double>> rows;
+    if(!rows78(input,6,&rows)||rows.size()!=1){reportError("Plane split","Enter exactly six finite values.");return;}const auto& v=rows[0];if(std::max({std::abs(v[0]),std::abs(v[1]),std::abs(v[2])})>1e6||std::hypot(v[3],v[4],v[5])<1e-9||std::max({std::abs(v[3]),std::abs(v[4]),std::abs(v[5])})>1e6){reportError("Plane split","Invalid point or normal.");return;}
+    if(serial!=document_.documentRevisionSerial()){reportError("Plane split","Document changed; reopen review.");return;}
+    std::vector<TopoDS_Face> fragments;QString report,issue;
+    if(!cad::splitSurfaceAtPlane80(face,gp_Pln(gp_Pnt(v[0],v[1],v[2]),gp_Dir(v[3],v[4],v[5])),&fragments,&report,&issue)){reportError("Plane split",issue);return;}
+    QDialog d(this);d.setObjectName("C78PlaneSplitDialog");d.setWindowTitle("Reviewed plane split");d.resize(760,520);auto* layout=new QVBoxLayout(&d);auto* text=report49(d,layout);text->setPlainText(report);auto* form=new QFormLayout;auto* choice=new QComboBox(&d);for(size_t i=0;i<fragments.size();++i)choice->addItem(QStringLiteral("Fragment %1").arg(static_cast<qulonglong>(i+1)));form->addRow("Keep as a new independent surface",choice);layout->addLayout(form);auto* buttons=new QDialogButtonBox(QDialogButtonBox::Cancel,&d);auto* take=buttons->addButton("Create selected fragment...",QDialogButtonBox::AcceptRole);layout->addWidget(buttons);connect(take,&QPushButton::clicked,&d,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);if(d.exec()!=QDialog::Accepted)return;
+    const auto name=QInputDialog::getText(this,"Create reviewed fragment","New surface name",QLineEdit::Normal,"Plane Trimmed Surface",&ok);if(!ok)return;if(serial!=document_.documentRevisionSerial()){reportError("Plane split","Document changed; no fragment committed.");return;}if(!document_.addSurfaceBody(name,fragments.at(static_cast<size_t>(choice->currentIndex())),&issue)){reportError("Plane split",issue);return;}refresh(true);
+}
+
+void MainWindow::reviewCadBorePath81(){
+    if(!requireBodyMode("CAD bore recognition"))return;
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("CAD bore recognition","Select one solid target body.");return;}
+    const auto serial=document_.documentRevisionSerial();const auto* body=document_.find(ids.first());
+    if(!body||body->isSurfaceBody){reportError("CAD bore recognition","Select a solid target body.");return;}
+    bool ok=false;const auto axes=QInputDialog::getText(this,"Drilling stock axes","World origin (3), stock X direction (3), stock Z direction (3). Lower-left top datum is derived automatically.",QLineEdit::Normal,"0,0,0,1,0,0,0,0,1",&ok);if(!ok)return;
+    std::vector<std::vector<double>> rows;if(!rows78(axes,9,&rows)||rows.size()!=1){reportError("CAD bore recognition","Enter nine finite values.");return;}
+    const auto v=rows.front();cad::stock80::Frame frame;std::string why;
+    if(!cad::stock80::frame({v[0],v[1],v[2]},{v[3],v[4],v[5]},{v[6],v[7],v[8]},&frame,&why)){reportError("CAD bore recognition",QString::fromStdString(why));return;}
+    const auto parameters=QInputDialog::getText(this,"Nominal drilling parameters","Tool diameter (mm), clearance Z (mm), feed (mm/min), rapid (mm/min), peck (mm). Only matching full-envelope bores; no breakthrough allowance.",QLineEdit::Normal,"6,10,100,1000,3",&ok);if(!ok)return;
+    if(!rows78(parameters,5,&rows)||rows.size()!=1){reportError("CAD bore recognition","Enter five finite values.");return;}
+    if(serial!=document_.documentRevisionSerial()){reportError("CAD bore recognition","Scene changed; reopen review.");return;}
+    cad::drill48::Input in;in.diameter=rows[0][0];in.safeZ=rows[0][1];in.feed=rows[0][2];in.rapid=rows[0][3];in.peck=rows[0][4];
+    cad::manufacture81::BorePlan plan;QString report,error;body=document_.find(ids.first());
+    if(!body||!cad::buildCadBorePath81(*body,frame,in,&plan,&report,&error)){reportError("CAD bore recognition",error);return;}
+    QDialog d(this);d.setWindowTitle("CAD-derived nominal bore path");d.setObjectName("C81BorePathDialog");d.resize(780,570);auto* layout=new QVBoxLayout(&d);auto* text=report49(d,layout);text->setPlainText(report);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&d);auto* save=buttons->addButton("Export unissued CSV...",QDialogButtonBox::ActionRole);layout->addWidget(buttons);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    connect(save,&QPushButton::clicked,&d,[&]{
+        auto path=QFileDialog::getSaveFileName(&d,"Export nominal bore path","cad-bore-path.csv","CSV (*.csv)");if(path.isEmpty())return;if(!path.endsWith(".csv",Qt::CaseInsensitive))path+=".csv";
+        if(serial!=document_.documentRevisionSerial()){reportError("CAD bore recognition","Scene changed; reopen review.");return;}
+        QByteArray csv("move,x_mm,y_mm,z_mm,rate_mm_min,status\n");for(const auto& m:plan.path.moves)csv+=QStringLiteral("%1,%2,%3,%4,%5,UNISSUED_NOMINAL\n").arg(QString::fromStdString(m.kind)).arg(m.x,0,'g',17).arg(m.y,0,'g',17).arg(m.z,0,'g',17).arg(m.rate,0,'g',17).toUtf8();
+        // Save a separate reviewed setup receipt. Do not overwrite any files.
+        const auto receipt=path+".setup.txt";
+        if(QFileInfo::exists(path)||QFileInfo::exists(receipt)||QFileInfo(path).isSymLink()||QFileInfo(receipt).isSymLink()||!write49(receipt,document_.path(),report.toUtf8())){reportError("CAD bore recognition","Choose a new CSV and setup receipt filename.");return;}
+        if(!write49(path,document_.path(),csv)){reportError("CAD bore recognition","CSV export failed; setup receipt remains unissued.");return;}
+        text->appendPlainText(QStringLiteral("Saved unissued path and setup receipt: ")+path);
+    });d.exec();
+}
+
+void MainWindow::reviewStockComparison81(){
+    if(!requireBodyMode("Stock comparison"))return;
+    const auto ids=selectedIds();if(ids.size()!=2||ids[0]==ids[1]){reportError("Stock comparison","Select exactly two solid bodies already aligned in the same coordinate system.");return;}
+    const auto serial=document_.documentRevisionSerial();QStringList labels;for(const auto& id:ids){const auto* p=document_.find(id);if(!p||p->isSurfaceBody){reportError("Stock comparison","Select two solid bodies.");return;}labels<<QStringLiteral("%1 [%2]").arg(p->name,id);}
+    bool ok=false;const auto target=QInputDialog::getItem(this,"Stock comparison","Select DESIGN TARGET. The other body is the machined stock; no automatic alignment is performed.",labels,0,false,&ok);if(!ok)return;
+    const int index=labels.indexOf(target);if(index<0||serial!=document_.documentRevisionSerial()){reportError("Stock comparison","Scene changed; reopen review.");return;}
+    cad::SceneDocument result;QString report,error;
+    if(!document_.prepareStockComparison81(ids[index],ids[1-index],&result,&report,&error)){reportError("Stock comparison",error);return;}
+    QDialog d(this);d.setWindowTitle("Exact B-rep stock difference review");d.setObjectName("C81StockComparisonDialog");d.resize(790,540);auto* layout=new QVBoxLayout(&d);auto* text=report49(d,layout);text->setPlainText(report);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&d);auto* save=buttons->addButton("Save independent difference project...",QDialogButtonBox::ActionRole);save->setEnabled(!result.parts().isEmpty());layout->addWidget(buttons);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    connect(save,&QPushButton::clicked,&d,[&]{auto path=QFileDialog::getSaveFileName(&d,"Save stock difference bodies","stock-difference.cadscene","CADWorkbench (*.cadscene)");if(path.isEmpty())return;if(!path.endsWith(".cadscene",Qt::CaseInsensitive))path+=".cadscene";
+        if(serial!=document_.documentRevisionSerial()||QFileInfo::exists(path)||QFileInfo(path).isSymLink()||!result.saveAs(path,&error)){reportError("Stock comparison","Choose a new file; source preserved. "+error);return;}text->appendPlainText(QStringLiteral("Saved: ")+path);
+    });d.exec();
+}
+
+void MainWindow::reviewPlaneRegions81(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Connected trim","Select one surface face or shell.");return;}
+    const auto serial=document_.documentRevisionSerial();const auto* p=document_.find(ids.first());if(!p||!p->isSurfaceBody){reportError("Connected trim","Select a surface body.");return;}const auto source=p->shape;
+    bool ok=false;const auto values=QInputDialog::getText(this,"Connected trim plane","Plane point X,Y,Z (mm), then normal X,Y,Z",QLineEdit::Normal,"0,0,0,1,0,0",&ok);if(!ok)return;
+    std::vector<std::vector<double>> rows;if(!rows78(values,6,&rows)||rows.size()!=1){reportError("Connected trim","Enter exactly six finite values.");return;}const auto& v=rows.front();
+    if(std::max({std::abs(v[0]),std::abs(v[1]),std::abs(v[2]),std::abs(v[3]),std::abs(v[4]),std::abs(v[5])})>1e6||std::hypot(v[3],v[4],v[5])<1e-9||serial!=document_.documentRevisionSerial()){reportError("Connected trim","Invalid plane or changed document.");return;}
+    std::vector<TopoDS_Shape> regions;QString report,error;
+    if(!cad::splitSurfaceRegions81(source,gp_Pln(gp_Pnt(v[0],v[1],v[2]),gp_Dir(v[3],v[4],v[5])),&regions,&report,&error)){reportError("Connected trim",error);return;}
+    QDialog d(this);d.setWindowTitle("Connected surface trim review");d.setObjectName("C81TrimRegionsDialog");d.resize(740,510);auto* layout=new QVBoxLayout(&d);auto* text=report49(d,layout);text->setPlainText(report);auto* choice=new QComboBox(&d);
+    for(size_t i=0;i<regions.size();++i)choice->addItem(QStringLiteral("Region %1").arg(static_cast<qulonglong>(i+1)));layout->addWidget(choice);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Cancel,&d);auto* take=buttons->addButton("Create selected region...",QDialogButtonBox::AcceptRole);layout->addWidget(buttons);connect(take,&QPushButton::clicked,&d,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);if(d.exec()!=QDialog::Accepted)return;
+    const auto name=QInputDialog::getText(this,"Connected trimmed surface","Independent surface name",QLineEdit::Normal,"Trimmed Surface Region",&ok);if(!ok)return;
+    if(serial!=document_.documentRevisionSerial()||!document_.addSurfaceBody(name,regions.at(static_cast<size_t>(choice->currentIndex())),&error)){reportError("Connected trim","No region committed. "+error);return;}refresh(true);
 }

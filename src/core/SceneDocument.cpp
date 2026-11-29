@@ -1,3 +1,4 @@
+#include "FoldedManufacture79.h"
 #include "SceneDocument.h"
 #include "MotionProject64.h"
 #include <BRepTools_WireExplorer.hxx>
@@ -2023,6 +2024,7 @@ bool SceneDocument::editLinkedFoldedFlatDevelopment(const QString& flatBodyId,
     if(!existing||existing->linkedFoldedFlatSourceId.isEmpty()){
         setError(error,"Select a linked folded flat blank to edit its development.");return false;
     }
+    if(!existing->perforatedSheet80.isEmpty()){setError(error,"Edit the perforated pair from its folded recipe review, not the legacy blank dialog.");return false;}
     const Part* source=find(existing->linkedFoldedFlatSourceId);
     if(!source||source->geometryToken!=existing->linkedFoldedFlatSourceToken){
         setError(error,"Linked flat source is missing or out of date.");return false;
@@ -2045,6 +2047,128 @@ bool SceneDocument::editLinkedFoldedFlatDevelopment(const QString& flatBodyId,
     if(!propagateLinkedBodies(&staged,error))return false;
     checkpoint();parts_=std::move(staged);
     if(error)error->clear();return true;
+}
+
+bool SceneDocument::preparePerforatedSheet79(const QString& sourceId,const QVector<QVector<double>>& rows,
+        double k,double edgeMargin,double bendMargin,double web,SceneDocument* destination,QString* report,QString* error) const {
+    const Part* source=find(sourceId);
+    if(!destination||destination==this||!destination->parts_.isEmpty()||!destination->path_.isEmpty()||!report||!source||!source->hasFoldedSheetMetalDefinition||source->foldedSheetGeometryToken!=source->geometryToken){setError(error,"Provide a current folded sheet recipe and an empty independent destination.");return false;}
+    const auto& flanges=source->foldedSheetFlangesMm;const auto& bends=source->foldedSheetBends;
+    const double width=source->foldedSheetWidthMm,t=source->foldedSheetThicknessMm;
+    std::vector<review78::Hole> holes;for(const auto& row:rows){if((row.size()!=4&&row.size()!=6)||!std::isfinite(row[0])||row[0]<1||row[0]>flanges.size()||std::floor(row[0])!=row[0]){setError(error,"Invalid 1-based flange number or hole row.");return false;}holes.push_back({static_cast<size_t>(row[0])-1,row[1],row[2],row[3],row.size()==6?row[4]:0.,row.size()==6?row[5]:0.});}
+    std::vector<review78::Bend> turns;for(const auto& b:bends)turns.push_back({b.angleDegrees,b.insideRadiusMm,k});
+    sheet79::Plan plan;std::string why;
+    if(!sheet79::plan(std::vector<double>(flanges.cbegin(),flanges.cend()),turns,width,t,holes,edgeMargin,bendMargin,web,&plan,&why)){setError(error,QString::fromStdString(why));return false;}
+    QVector<QPointF> checkedOutline;MultiBendFlatPattern checkedFlat;
+    if(!buildFoldedSheetOutline(flanges,width,t,bends,&checkedOutline,error)||!calculateFoldedSheetFlatPattern(flanges,width,t,bends,k,&checkedFlat,error)||std::abs(checkedFlat.flatLengthMm-plan.flat.length)>std::max(1e-7,plan.flat.length*1e-10)){setError(error,"Existing folded/development validation rejected the manufacturing recipe.");return false;}
+    try{
+        auto point=[](sheet79::V v){return gp_Pnt(v[0],v[1],0);};
+        BRepBuilderAPI_MakeWire wire;
+        for(const auto& segment:plan.outline){
+            TopoDS_Edge edge;
+            if(segment.arc){GC_MakeArcOfCircle arc(point(segment.a),point(segment.mid),point(segment.b));if(!arc.IsDone()){setError(error,"Exact bend arc failed.");return false;}BRepBuilderAPI_MakeEdge make(arc.Value());if(!make.IsDone())return false;edge=make.Edge();}
+            else{BRepBuilderAPI_MakeEdge make(point(segment.a),point(segment.b));if(!make.IsDone())return false;edge=make.Edge();}
+            wire.Add(edge);if(!wire.IsDone()){setError(error,"Exact folded wire failed to connect.");return false;}
+        }
+        BRepBuilderAPI_MakeFace face(wire.Wire());if(!face.IsDone()){setError(error,"Exact folded profile failed.");return false;}
+        BRepPrimAPI_MakePrism prism(face.Face(),gp_Vec(0,0,width));if(!prism.IsDone())return false;
+        TopoDS_Shape folded=prism.Shape(),flat=BRepPrimAPI_MakeBox(plan.flat.length,width,t).Shape();
+        auto volume=[](const TopoDS_Shape& shape){GProp_GProps v;BRepGProp::VolumeProperties(shape,v);return v.Mass();};
+        auto oneSolid=[&](const TopoDS_Shape& shape){if(!validShape(shape,error))return false;int count=0;for(TopExp_Explorer x(shape,TopAbs_SOLID);x.More();x.Next())++count;return count==1;};
+        auto agrees=[](double value,double expected){return std::isfinite(value)&&std::abs(value-expected)<=std::max(1e-6,std::abs(expected)*1e-7);};
+        if(!oneSolid(folded)||!oneSolid(flat)||!agrees(volume(folded),plan.foldedVolume)||!agrees(volume(flat),plan.flatVolume)){setError(error,"Exact bend or flat stock volume/topology failed independent audit.");return false;}
+        auto cutHoles=[&](TopoDS_Shape& shape,const std::vector<sheet79::Cutter>& cutters){
+            for(const auto& c:cutters){const double extra=std::max(1e-4,t*1e-4),half=t/2+extra;gp_Dir n(c.normal[0],c.normal[1],c.normal[2]);gp_Pnt base(c.center[0]-half*c.normal[0],c.center[1]-half*c.normal[1],c.center[2]-half*c.normal[2]);
+                TopoDS_Shape cutter;
+                if(c.span==0)cutter=BRepPrimAPI_MakeCylinder(gp_Ax2(base,n),c.radius,t+2*extra).Shape();
+                else{
+                    const gp_Vec u(c.direction[0],c.direction[1],c.direction[2]);const gp_Vec normal(n);const gp_Vec v=normal.Crossed(u).Multiplied(c.radius);
+                    const gp_Pnt a=base.Translated(u.Multiplied(-c.span/2)),b=base.Translated(u.Multiplied(c.span/2));
+                    const gp_Pnt a1=a.Translated(v),b1=b.Translated(v),b2=b.Translated(v.Reversed()),a2=a.Translated(v.Reversed());
+                    GC_MakeArcOfCircle end(b1,b.Translated(u.Multiplied(c.radius)),b2),begin(a2,a.Translated(u.Multiplied(-c.radius)),a1);if(!end.IsDone()||!begin.IsDone())return false;
+                    BRepBuilderAPI_MakeEdge e1(a1,b1),e2(end.Value()),e3(b2,a2),e4(begin.Value());if(!e1.IsDone()||!e2.IsDone()||!e3.IsDone()||!e4.IsDone())return false;
+                    BRepBuilderAPI_MakeWire slotWire(e1.Edge(),e2.Edge(),e3.Edge(),e4.Edge());if(!slotWire.IsDone())return false;
+                    BRepBuilderAPI_MakeFace slotFace(slotWire.Wire());if(!slotFace.IsDone())return false;
+                    BRepPrimAPI_MakePrism slotPrism(slotFace.Face(),normal.Multiplied(t+2*extra));if(!slotPrism.IsDone())return false;cutter=slotPrism.Shape();
+                }
+                if(!oneSolid(cutter))return false;const double before=volume(shape);
+                BRepAlgoAPI_Cut cut(shape,cutter);cut.SetNonDestructive(true);cut.Build();if(!cut.IsDone()||!oneSolid(cut.Shape())||!agrees(before-volume(cut.Shape()),review78::cutArea(2*c.radius,c.span)*t))return false;shape=cut.Shape();}
+            return true;};
+        if(!cutHoles(folded,plan.folded)||!cutHoles(flat,plan.developed)||!agrees(volume(folded),plan.foldedVolume-plan.removedVolume)||!agrees(volume(flat),plan.flatVolume-plan.removedVolume)){setError(error,"Hole cut failed single-solid or expected removed-volume check. No output created.");return false;}
+        // Keep both alternatives spatially separate. Flat blank uses developed XY,
+        // translated only in Z beyond the entire folded body's width.
+        gp_Trsf move;move.SetTranslation(gp_Vec(0,0,width+10));BRepBuilderAPI_Transform placed(flat,move,true);if(!placed.IsDone()||!oneSolid(placed.Shape()))return false;
+        Part a{generatedId(),QStringLiteral("Perforated Folded Sheet"),folded,true,source->color};
+        Part b{generatedId(),QStringLiteral("Perforated Flat Blank"),placed.Shape(),true,source->color};
+        for(auto* p:{&a,&b}){p->materialName=source->materialName;p->materialDensityKgPerM3=source->materialDensityKgPerM3;p->materialEngineering=source->materialEngineering;}
+        const QString text=QStringLiteral("Independent manufacturing geometry: %1 through-cut profiles, exact circular bends, folded volume %2 mm3, flat volume %3 mm3, each removed %4 mm3. Shop K=%5; flat located at Z=%6 mm. No automatic source update or manufacturing approval.")
+            .arg(rows.size()).arg(volume(folded),0,'f',6).arg(volume(flat),0,'f',6).arg(plan.removedVolume,0,'f',6).arg(k).arg(width+10);
+        QVector<Part> staged;staged.append(std::move(a));staged.append(std::move(b));destination->checkpoint();destination->parts_=std::move(staged);*report=text;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){setError(error,QStringLiteral("Perforated sheet kernel error: %1").arg(e.what()));}catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));}return false;
+}
+
+namespace {
+// Exact receipt keys; the enclosing legacy link supplies source identity/token.
+bool decodePerforated80(const QJsonObject& recipe,QVector<QVector<double>>* rows,
+        double* k,double* edge,double* bend,double* web,int* count,int* role,QString* error){
+    auto reject=[&](){if(error)*error="Malformed linked perforated sheet recipe.";return false;};
+    if(recipe.size()!=8||!recipe.value("rows").isArray()||!recipe.value("output_token").isString()||recipe.value("output_token").toString().isEmpty()||recipe.value("output_token").toString().size()>64)return reject();
+    for(const auto* key:{"k","edge","bend","web","flange_count","role"})if(!recipe.value(key).isDouble()||!std::isfinite(recipe.value(key).toDouble()))return reject();
+    const auto n=recipe.value("flange_count").toDouble(),rr=recipe.value("role").toDouble();
+    if(n<2||n>51||std::floor(n)!=n||(rr!=0&&rr!=1))return reject();
+    *count=static_cast<int>(n);*role=static_cast<int>(rr);*k=recipe.value("k").toDouble();*edge=recipe.value("edge").toDouble();*bend=recipe.value("bend").toDouble();*web=recipe.value("web").toDouble();
+    if(*k<0||*k>1||*edge<1e-4||*bend<1e-4||*web<1e-4||*edge>1e6||*bend>1e6||*web>1e6)return reject();
+    const auto array=recipe.value("rows").toArray();if(array.isEmpty()||array.size()>32)return reject();QVector<QVector<double>> result;
+    for(const auto& item:array){if(!item.isArray()||(item.toArray().size()!=4&&item.toArray().size()!=6))return reject();QVector<double> row;
+        for(const auto& x:item.toArray()){if(!x.isDouble()||!std::isfinite(x.toDouble())||std::abs(x.toDouble())>1e6)return reject();row.append(x.toDouble());}
+        if(row[0]<1||row[0]>n||std::floor(row[0])!=row[0])return reject();result.append(row);}
+    *rows=std::move(result);return true;
+ }
+// Folded and developed alternatives must carry identical authored parameters;
+// a mismatched, duplicated or incomplete role inventory is not a valid pair.
+bool validatePerforatedPairs80(const QVector<Part>& parts,QString* error){
+    QMap<QString,QJsonObject> recipes;QMap<QString,int> roles;
+    for(const auto& p:parts)if(!p.perforatedSheet80.isEmpty()){
+        QVector<QVector<double>> rows;double k,e,b,w;int count,role;
+        if(p.linkedFoldedFlatSourceId.isEmpty()||!decodePerforated80(p.perforatedSheet80,&rows,&k,&e,&b,&w,&count,&role,error)||p.geometryToken!=p.perforatedSheet80.value("output_token").toString()){if(error)*error="Invalid perforated pair receipt or output token.";return false;}
+        auto record=p.perforatedSheet80;record.remove("role");record.remove("output_token");const auto source=p.linkedFoldedFlatSourceId;
+        if((roles.value(source)&(1<<role))||(recipes.contains(source)&&recipes.value(source)!=record)){if(error)*error="Perforated pair has duplicate roles or mismatched hole recipes.";return false;}
+        recipes.insert(source,record);roles[source]|=1<<role;
+    }
+    for(auto it=roles.cbegin();it!=roles.cend();++it)if(it.value()!=3){if(error)*error="Both linked perforated alternatives must be retained or removed together.";return false;}
+    return true;
+}
+}
+bool SceneDocument::rebuildPerforatedSheet80(const Part& source,const Part& child,TopoDS_Shape* shape,QString* error) const{
+    QVector<QVector<double>> rows;double k,edge,bend,web;int count,role;
+    if(!shape||!decodePerforated80(child.perforatedSheet80,&rows,&k,&edge,&bend,&web,&count,&role,error))return false;
+    if(child.perforatedSheet80.value("output_token").toString()!=child.geometryToken||source.foldedSheetFlangesMm.size()!=count){setError(error,"Perforated output was modified or flange inventory changed; explicit new hole layout required.");return false;}
+    SceneDocument recipe;recipe.parts_.append(source);SceneDocument candidate;QString report;
+    if(!recipe.preparePerforatedSheet79(source.id,rows,k,edge,bend,web,&candidate,&report,error))return false;
+    *shape=candidate.parts_.at(role).shape;return true;
+}
+bool SceneDocument::updatePerforatedSheet80(const QString& sourceId,const QVector<QVector<double>>& rows,
+        double k,double edge,double bend,double web,QString* report,QString* error){
+    const auto* source=find(sourceId);
+    if(!source||!report||!source->componentDefinitionId.isEmpty()||!source->assemblyJointType.isEmpty()||hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork()){setError(error,"Use an isolated independent folded recipe project.");return false;}
+    QVector<QString> existing(2);for(const auto& p:parts_)if(p.id!=sourceId){
+        const auto role=p.perforatedSheet80.value("role").toInt(-1);
+        if(p.linkedFoldedFlatSourceId!=sourceId||p.linkedFoldedFlatSourceToken!=source->geometryToken||p.perforatedSheet80.value("output_token").toString()!=p.geometryToken||role<0||role>1||!existing[role].isEmpty()||!p.componentDefinitionId.isEmpty()||!p.assemblyJointType.isEmpty()||p.hasDrawingSettings){setError(error,"Use an isolated recipe and its unchanged derived pair, without drawings or assembly bindings.");return false;}
+        existing[role]=p.id;
+    }
+    SceneDocument candidate;QString text;
+    if(!preparePerforatedSheet79(sourceId,rows,k,edge,bend,web,&candidate,&text,error))return false;
+    QJsonArray input;for(const auto& row:rows){QJsonArray a;for(double v:row)a.append(v);input.append(a);}
+    QVector<Part> staged=parts_;
+    for(auto& p:staged)if(p.id==sourceId)p.visible=false;
+    for(int role=0;role<2;++role){
+        Part p=candidate.parts_.at(role);p.linkedFoldedFlatSourceId=sourceId;p.linkedFoldedFlatSourceToken=source->geometryToken;
+        QJsonObject record{{"rows",input},{"k",k},{"edge",edge},{"bend",bend},{"web",web},{"flange_count",static_cast<int>(source->foldedSheetFlangesMm.size())},{"role",role},{"output_token",p.geometryToken}};
+        if(existing[role].isEmpty()){p.name=uniqueName(p.name);p.perforatedSheet80=record;staged.append(p);}
+        else for(auto& old:staged)if(old.id==existing[role]){old.shape=p.shape;old.geometryToken=p.geometryToken;old.perforatedSheet80=record;break;}
+    }
+    if(!validatePerforatedPairs80(staged,error)||!propagateLinkedBodies(&staged,error))return false;
+    checkpoint();parts_=std::move(staged);*report=QStringLiteral("Linked exact folded and developed alternatives updated together. Source recipe hidden but editable; %1 cut profiles remain flange-local. No manufacturing approval.").arg(rows.size());if(error)error->clear();return true;
 }
 
 bool SceneDocument::addFoldedSheetMetal(const QVector<double>& flanges,double sheetWidth,double thickness,
@@ -2103,6 +2227,19 @@ bool SceneDocument::previewFoldedSheetMetalEdit(const QString& partId,
         if(!calculateFoldedSheetFlatPattern(flanges,width,thickness,bends,0.33,&flat,error))return false;
         if(!std::isfinite(flat.flatLengthMm)||flat.flatLengthMm<=0){
             setError(error,"The proposed neutral development is invalid.");return false;
+        }
+        // Validate existing perforated alternatives against proposed recipe before
+        // displaying a successful folded-body preview. Keep all outputs detached.
+        Part proposed=*part;
+        proposed.shape=candidate;proposed.foldedSheetFlangesMm=flanges;
+        proposed.foldedSheetWidthMm=width;proposed.foldedSheetThicknessMm=thickness;
+        proposed.foldedSheetBends=bends;
+        for(const auto& child:parts_)if(child.linkedFoldedFlatSourceId==partId&&!child.perforatedSheet80.isEmpty()){
+            if(child.linkedFoldedFlatSourceToken!=part->geometryToken||child.hasDrawingSettings||!child.componentDefinitionId.isEmpty()||!child.assemblyJointType.isEmpty()){
+                setError(error,"Review or remove stale drawing/assembly bindings before previewing linked perforated alternatives.");return false;
+            }
+            TopoDS_Shape preview;
+            if(!rebuildPerforatedSheet80(proposed,child,&preview,error))return false;
         }
         // Commit both numeric outputs together only after all validation.
         *solidVolumeMm3=volume;
@@ -2196,6 +2333,7 @@ bool SceneDocument::buildLinkedFlatDevelopmentSet(const QString& flatBodyId,
     if(!flat||flat->linkedFoldedFlatSourceId.isEmpty()){
         setError(error,"Select a saved associative flat blank, not the folded source.");return false;
     }
+    if(!flat->perforatedSheet80.isEmpty()){setError(error,"Use perforated sheet layout DXF review; legacy blank export omits holes.");return false;}
     const Part* folded=find(flat->linkedFoldedFlatSourceId);
     if(!folded||!folded->hasFoldedSheetMetalDefinition||
        folded->geometryToken!=folded->foldedSheetGeometryToken||
@@ -2589,10 +2727,11 @@ bool SceneDocument::editFoldedSheetMetalWithDevelopments(const QString& partId,
     // Explicitly identify each associated blank. Unknown or unrelated IDs
     // cannot alter another source's K-factors, even if the source itself is
     // otherwise valid. A nonempty K-factor list must match every new bend.
+    for(const auto& p:parts_)if(p.linkedFoldedFlatSourceId==partId&&!p.perforatedSheet80.isEmpty()&&flanges.size()!=found->foldedSheetFlangesMm.size()){setError(error,"Delete the linked perforated alternatives before changing flange count; hole indices require explicit remapping.");return false;}
     bool developmentChanged=false;
     for(auto it=linkedKFactors.cbegin();it!=linkedKFactors.cend();++it){
         const Part* linked=find(it.key());
-        if(!linked||linked->linkedFoldedFlatSourceId!=partId||
+        if(!linked||!linked->perforatedSheet80.isEmpty()||linked->linkedFoldedFlatSourceId!=partId||
            (!it.value().isEmpty()&&it.value().size()!=bends.size())){
             setError(error,"New linked development must name a flat blank of this source and provide one K-factor per new bend.");
             return false;
@@ -7916,12 +8055,17 @@ bool SceneDocument::propagateLinkedBodies(QVector<Part>* staged,QString* error,c
                 setError(error,"Linked flat blank references a missing or cyclic folded source.");return false;
             }
             const Part& source=(*staged)[sourceIndex];
+            if(!linked.perforatedSheet80.isEmpty()&&linked.perforatedSheet80.value("output_token").toString()!=linked.geometryToken){setError(error,"Linked perforated output was directly modified.");return false;}
             if(linked.linkedFoldedFlatSourceToken==source.geometryToken)continue;
             TopoDS_Shape rebuilt;
-            if(!createLinkedFlatBlank(source,linked.linkedFoldedFlatKFactors,linked.linkedFoldedFlatRelief,&rebuilt,error))return false;
+            if(!linked.perforatedSheet80.isEmpty()){
+                if(linked.hasDrawingSettings||!linked.componentDefinitionId.isEmpty()||!linked.assemblyJointType.isEmpty()){setError(error,"Review or remove drawing/assembly bindings before regenerating perforated manufacturing alternatives.");return false;}
+                if(!rebuildPerforatedSheet80(source,linked,&rebuilt,error))return false;
+            }else if(!createLinkedFlatBlank(source,linked.linkedFoldedFlatKFactors,linked.linkedFoldedFlatRelief,&rebuilt,error))return false;
             linked.shape=rebuilt;
             linked.geometryToken=generatedId();
             linked.linkedFoldedFlatSourceToken=source.geometryToken;
+            if(!linked.perforatedSheet80.isEmpty())linked.perforatedSheet80.insert("output_token",linked.geometryToken);
             continue;
         }
         if(linked.hasInterleavedHistory){
@@ -13123,6 +13267,7 @@ bool SceneDocument::eraseMany(const QStringList& ids, QString* error) {
         ProfileSolidRequest54 request;QString token;if(!profile61::decode(part.profileFeature61,part.id,&token,&request,error))return false;
         const auto refs=profile61::sources(request);for(auto it=refs.cbegin();it!=refs.cend();++it)if(requested.contains(it.key())){setError(error,"Delete the dependent tracked profile too, or detach its definition first: "+part.name);return false;}
     }
+    for(const auto& p:parts_)if(!p.perforatedSheet80.isEmpty()&&requested.contains(p.id))for(const auto& other:parts_)if(!other.perforatedSheet80.isEmpty()&&other.linkedFoldedFlatSourceId==p.linkedFoldedFlatSourceId&&!requested.contains(other.id)){setError(error,"Delete both linked perforated alternatives together.");return false;}
     for(const Part& part:parts_)if(!part.linkedFoldedFlatSourceId.isEmpty()&&
        !requested.contains(part.id)&&requested.contains(part.linkedFoldedFlatSourceId)){
         setError(error,"A folded body has an associative flat blank. Delete the dependent blank too.");return false;
@@ -13252,6 +13397,15 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
             if(!trackedProfileGeometry61(*this,part,error))return false;
         }
         if(!external62::validate(parts_,error))return false;
+        if(!validatePerforatedPairs80(parts_,error))return false;
+        for(const auto& p:parts_)if(!p.perforatedSheet80.isEmpty()){
+            const auto* source=find(p.linkedFoldedFlatSourceId);TopoDS_Shape expected;
+            if(!source||source->geometryToken!=p.linkedFoldedFlatSourceToken||!rebuildPerforatedSheet80(*source,p,&expected,error)){setError(error,"Stale linked perforated sheet; restore or remove it before saving.");return false;}
+            BRepAlgoAPI_Cut a(p.shape,expected);a.SetNonDestructive(true);a.Build();BRepAlgoAPI_Cut b(expected,p.shape);b.SetNonDestructive(true);b.Build();
+            if(!a.IsDone()||!b.IsDone()){setError(error,"Cannot verify linked perforated geometry.");return false;}
+            GProp_GProps pa,pb,pe;BRepGProp::VolumeProperties(a.Shape(),pa);BRepGProp::VolumeProperties(b.Shape(),pb);BRepGProp::VolumeProperties(expected,pe);
+            const double tol=std::max(1e-7,pe.Mass()*1e-8);if(!std::isfinite(pa.Mass())||!std::isfinite(pb.Mass())||std::abs(pa.Mass())>tol||std::abs(pb.Mass())>tol){setError(error,"Perforated output differs from recipe.");return false;}
+        }
         QJsonArray array;
         for (const auto& part : parts_) {
             QJsonObject item;
@@ -13413,7 +13567,8 @@ bool SceneDocument::saveAs(const QString& path, QString* error) {
                 QJsonObject flatLink;
                 flatLink.insert("source_id",part.linkedFoldedFlatSourceId);
                 flatLink.insert("source_token",part.linkedFoldedFlatSourceToken);
-                if(part.linkedFoldedFlatKFactors.isEmpty()&&
+                if(!part.perforatedSheet80.isEmpty()){flatLink.insert("type","perforated-sheet-v3");flatLink.insert("recipe",part.perforatedSheet80);}
+                else if(part.linkedFoldedFlatKFactors.isEmpty()&&
                    part.linkedFoldedFlatRelief.widthMm==0.0&&
                    part.linkedFoldedFlatRelief.depthMm==0.0){
                     flatLink.insert("type","neutral-flat-blank-v1");
@@ -15178,7 +15333,8 @@ bool SceneDocument::load(const QString& path, QString* error) {
                 const QJsonObject link=rawLink.toObject();
                 const bool legacy=link.value("type").toString()==QStringLiteral("neutral-flat-blank-v1");
                 const bool developed=link.value("type").toString()==QStringLiteral("developed-flat-blank-v2");
-                if((!legacy&&!developed)||link.size()!=(legacy?3:6)||
+                const bool perforated=link.value("type").toString()==QStringLiteral("perforated-sheet-v3");
+                if((!legacy&&!developed&&!perforated)||link.size()!=(legacy?3:perforated?4:6)||
                    !link.value("source_id").isString()||!link.value("source_token").isString()||
                    link.value("source_id").toString().isEmpty()||
                    link.value("source_token").toString().isEmpty()||
@@ -15190,6 +15346,10 @@ bool SceneDocument::load(const QString& path, QString* error) {
                 Part& loaded=candidate.last();
                 loaded.linkedFoldedFlatSourceId=link.value("source_id").toString();
                 loaded.linkedFoldedFlatSourceToken=link.value("source_token").toString();
+                if(perforated){
+                    QVector<QVector<double>> rows;double k,e,b,w;int count,role;loaded.perforatedSheet80=link.value("recipe").toObject();
+                    if(!decodePerforated80(loaded.perforatedSheet80,&rows,&k,&e,&b,&w,&count,&role,error)||loaded.perforatedSheet80.value("output_token").toString()!=loaded.geometryToken)return false;
+                }
                 if(developed){
                     if(!link.value("k_factors").isArray()||
                        !link.value("relief_width_mm").isDouble()||
@@ -15259,6 +15419,7 @@ bool SceneDocument::load(const QString& path, QString* error) {
         }}catch(const Standard_Failure& e){setError(error,QString::fromUtf8(e.what()));return false;}
           catch(const std::exception& e){setError(error,QString::fromUtf8(e.what()));return false;}
     }
+    if(!validatePerforatedPairs80(candidate,error))return false;
     QMap<QString,int> savedIndices;
     for(int i=0;i<candidate.size();++i)savedIndices.insert(candidate[i].id,i);
     for(int i:savedOrder){
@@ -15275,7 +15436,8 @@ bool SceneDocument::load(const QString& path, QString* error) {
                 setError(error,"Saved linked flat blank has a stale or invalid folded source.");return false;
             }
             TopoDS_Shape expected;
-            if(!createLinkedFlatBlank(source,child.linkedFoldedFlatKFactors,child.linkedFoldedFlatRelief,&expected,error))return false;
+            if(!child.perforatedSheet80.isEmpty()){if(!rebuildPerforatedSheet80(source,child,&expected,error))return false;}
+            else if(!createLinkedFlatBlank(source,child.linkedFoldedFlatKFactors,child.linkedFoldedFlatRelief,&expected,error))return false;
             BRepAlgoAPI_Cut a(child.shape,expected);a.Build();
             BRepAlgoAPI_Cut b(expected,child.shape);b.Build();
             if(!a.IsDone()||!b.IsDone()){
@@ -15287,7 +15449,7 @@ bool SceneDocument::load(const QString& path, QString* error) {
             BRepGProp::VolumeProperties(expected,pe);
             const double threshold=std::max(1e-7,pe.Mass()*1e-8);
             if(!std::isfinite(pa.Mass())||!std::isfinite(pb.Mass())||
-               pa.Mass()>threshold||pb.Mass()>threshold){
+               std::abs(pa.Mass())>threshold||std::abs(pb.Mass())>threshold){
                 setError(error,"Saved flat blank no longer matches folded source development.");return false;
             }
         }

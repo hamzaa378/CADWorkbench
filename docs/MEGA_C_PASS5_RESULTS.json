@@ -1,0 +1,110 @@
+{
+  "schema": "cadworkbench-mega-c-pass5-verification-v1",
+  "predecessor_zip_sha256": "947e67049cfb68d46a82232b7b605400e780460723317098981e2592352d8ff5",
+  "priority": "80% Mega C / 20% A+B (not measured hours)",
+  "python": {
+    "discovered": 1323,
+    "passed": 1320,
+    "skipped": 3,
+    "failed": 0,
+    "exit_code": 0
+  },
+  "portable_gcc": {
+    "executables": 126,
+    "passed": 126,
+    "exit_code": 0
+  },
+  "focused": {
+    "manufacturing82_gcc_assertions": 3623,
+    "manufacturing82_clang_assertions": 3621,
+    "note": "GCC also executed two DXF file-output checks"
+  },
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 798,
+    "lines_scanned": 118479,
+    "cpp_files": 267,
+    "python_files": 308,
+    "powershell_files": 9,
+    "portable_regressions": 126,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16448,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "independent_ocp_probe": {
+    "slot_checks": [
+      {
+        "angle_deg": 0,
+        "flat_removed_mm3": 296.54866776461677,
+        "folded_flange_removed_mm3": 296.54866776461677
+      },
+      {
+        "angle_deg": 35,
+        "flat_removed_mm3": 296.5486677646186,
+        "folded_flange_removed_mm3": 296.5486677646177
+      },
+      {
+        "angle_deg": 90,
+        "flat_removed_mm3": 296.54866776461677,
+        "folded_flange_removed_mm3": 296.54866776461677
+      },
+      {
+        "angle_deg": 145,
+        "flat_removed_mm3": 296.54866776461677,
+        "folded_flange_removed_mm3": 296.54866776461677
+      },
+      {
+        "angle_deg": -45,
+        "flat_removed_mm3": 296.5486677646177,
+        "folded_flange_removed_mm3": 296.5486677646177
+      }
+    ],
+    "expected_slot_volume_mm3": 296.54866776461625,
+    "stock_initial_mm3": 19999.999999999996,
+    "stock_after_first_mm3": 19703.45133223539,
+    "stock_after_second_mm3": 19406.90266447077,
+    "repeated_cut_removed_mm3": 0.0,
+    "single_valid_solids": true,
+    "dxf": {
+      "entities": 15,
+      "arcs": 2,
+      "circles": 1,
+      "errors": 0,
+      "repairs": 0
+    }
+  },
+  "native_ctest_registrations": 130,
+  "native_compilation": "NOT_RUN",
+  "native_ctests": "NOT_RUN",
+  "live_ui": "NOT_RUN",
+  "manifest_entries": 1204,
+  "zip_entries": 1206,
+  "modified_predecessor_files_excluding_manifests": [
+    "README.md",
+    "VERIFY_SOURCE.py",
+    "src/core/CylinderJointAnchor71.h",
+    "src/core/FoldedManufacture79.h",
+    "src/core/ManufacturingReview78.h",
+    "src/core/ManufacturingStock80.cpp",
+    "src/core/SceneDocument.cpp",
+    "src/core/SceneDocument.h",
+    "src/ui/EngineeringFoundations49.cpp",
+    "tests/cadcore_tests.cpp",
+    "tools/run_portable_regressions.py"
+  ],
+  "added_files": [
+    "docs/MEGA_C_PASS5.md",
+    "docs/MEGA_C_PASS5_RESULTS.json",
+    "docs/mega_c_pass5_baseline/SHA256SUMS.txt",
+    "tests/manufacturing82_portable_tests.cpp",
+    "tests/test_mega_c82.py",
+    "tools/probe_mega_c82_ocp.py"
+  ],
+  "removed_predecessor_files": [],
+  "scope": "Final source pass before native integration. Next build not executed here. OCP probe validates primitive geometry, not C++ app. UI acceptance plan is documented but new Mega C runner is not yet implemented."
+}

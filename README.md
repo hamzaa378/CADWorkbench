@@ -1,3 +1,25 @@
+# CADWorkbench — Mega A+B+C verified checkpoint
+
+Windows-native engineering CAD workbench using C++20, Qt 6 and OpenCascade. Parametric modelling, persistent geometry, assemblies, industrial robotics, engineering drawings, sheet metal and nominal manufacturing workflows.
+
+**C83 / HF1 UI verified (29 November 2026):** 130/130 native CTests; 53/53 scoped live UI cases (50 original + 3 focused retries); 19/19 native fixture files. See [current verified release](docs/MEGA_C83_VERIFIED_RELEASE.md), [machine-readable results](docs/MEGA_C83_VERIFIED_RELEASE.json) and [build gate](docs/MEGA_C83_INTEGRATION.md). Historical evidence is tied to the original C83 manifest and executable. This publication preserves the native-tested C++ and build scripts. No new native build performed. Private development prerelease; not industrial certification or Fusion 360 parity.
+
+Verify with `python -B VERIFY_SOURCE.py`; after staging, `python -B VERIFY_SOURCE.py --git-index`. Use fresh build directories and preserve the verified C83 executable. All older release notes below are historical.
+
+---
+
+# CADWorkbench — Mega C Pass 2 (C79) source candidate
+
+**29 November 2026.** Exact circular-bend perforated folded/flat solid pair, selected CAD fixture envelopes in stock coordinates, read-only CAD scene inspection and B-rep extraction, and order-independent cylindrical witness ambiguity rejection. See [scope and tests](docs/MEGA_C_PASS2.md). The protected A+B HF2/HF3 native results remain historical; C79 native Windows build/UI verification pending.
+
+---
+
+# CADWorkbench — Mega C Pass 1 source candidate
+
+**29 November 2026: Mega C Pass 1 (C78).** Advanced surface sewing and arbitrary-plane face splitting, developed sheet-metal review with proposed holes, conservative continuous nominal toolpath fixture envelopes, and exact-radius cylindrical reference preference. See [implementation and acceptance scope](docs/MEGA_C_PASS1.md). The prior A+B HF2/HF3 Windows executable is protected; its 130 native CTests and 44 UI passes do not transfer to this new source. New native and live UI acceptance pending. All older instructions below describe historical checkpoints.
+
+---
+
 # CADWorkbench v1.70.0 — Mega A+B verified checkpoint
 
 Windows-native engineering CAD workbench built with C++20, Qt 6 and OpenCascade. Supports parametric solids, persistent geometry history, mechanical assemblies, engineering drawings, sheet-metal workflows and manufacturing-oriented engineering studies.
@@ -83,3 +105,19 @@ See [engineering scope, verification and deferred native instructions](docs/MEGA
 
 ### Mega B Pass 4 (critical engineering source candidate)
 See [implementation and deferred native acceptance](docs/MEGA_B_PASS4.md). Adds reviewed cylindrical and rigid-plane reassociation, adaptive whole-scene ordinary and live articulated motion review, and fixed subassembly resizing / coordinated refresh. No new native acceptance claim.
+
+### Mega C Pass 3 (C80) — source candidate
+
+See [engineering changes and verification scope](docs/MEGA_C_PASS3.md). Adds persistent exact perforated sheet manufacturing alternatives, bounded ideal flat-end cutter stock preview, rotated fixture setup, shell plane splitting and stricter joint-axis matching. Native C78–C80 compilation and UI acceptance remain pending; protected A+B HF2/HF3 checkpoint is unchanged.
+
+### Mega C Pass 4 (C81) source candidate
+
+Adds persistent straight-edge variable-radius fillets, CAD-derived nominal drilling from strictly recognized full bores, actual B-rep stock/target difference regions, and connected plane-trimmed surface regions. See `docs/MEGA_C_PASS4.md` and `docs/MEGA_C_PASS4_RESULTS.json`. Windows native build and live UI acceptance pending; retain the protected A+B HF2/HF3 executable.
+
+## Mega C Pass 5 (C82) — final source-development increment
+
+Mixed associative circular holes and angled slots, exact slot DXF, actual aligned-stock continuation and stricter cylindrical reference matching. See [Pass 5 scope and next native integration plan](docs/MEGA_C_PASS5.md). Windows candidate build and live UI tests are deferred to the next pass. The protected A+B HF2/HF3 executable is unchanged.
+
+### Mega C83 integration candidate
+
+See [Mega C83 native integration](docs/MEGA_C83_INTEGRATION.md). Use `RUN_MEGA_C83_WINDOWS_GATE.ps1` for a fresh native build and 53 scoped UI cases. Do not replace the verified A+B baseline. New native and live results remain pending.

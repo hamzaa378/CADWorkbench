@@ -7,6 +7,7 @@
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Ax1.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Vec.hxx>
 
 #include <vector>
@@ -59,4 +60,23 @@ bool extendSurfaceFace(const TopoDS_Face& source,double extensionMm,
                        bool extendUMin,bool extendUMax,bool extendVMin,bool extendVMax,
                        TopoDS_Face* result,QString* error = nullptr);
 
+// Detached sewing and sampled tangent-plane continuity. Source shapes are deep-copied.
+// A successful review is not a proof of continuous G1 or watertightness.
+bool reviewSewnSurface78(const std::vector<TopoDS_Shape>& sources,double sewTolerance,
+                         double gapLimit,double angleLimit,int sampleCount,
+                         TopoDS_Shell* output,QString* report,QString* error=nullptr);
+
+// Split a detached single face by an arbitrary plane; output only when every
+// fragment is valid and the sum of their areas agrees with the source.
+bool splitSurfaceAtPlane78(const TopoDS_Face& source,const gp_Pln& plane,
+                           std::vector<TopoDS_Face>* fragments,QString* report,QString* error=nullptr);
+
+// Split an open surface shell or face as a detached partition; return individual
+// face fragments, not connected trimmed shell groups. Area is conserved.
+bool splitSurfaceAtPlane80(const TopoDS_Shape& source,const gp_Pln& plane,
+                           std::vector<TopoDS_Face>* fragments,QString* report,QString* error=nullptr);
+// Group same-side fragments by actual shared-edge topology. Reject ambiguous
+// side bounds, coplanar faces and nonmanifold groups; no inferred sewing.
+bool splitSurfaceRegions81(const TopoDS_Shape& source,const gp_Pln& plane,
+    std::vector<TopoDS_Shape>* regions,QString* report,QString* error=nullptr);
 } // namespace cad

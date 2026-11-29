@@ -233,6 +233,33 @@ int main(){
         require(!cad::makeFaceBoundaryPatch66(rectangleFixture,nullptr,&error),"S66 null output rejection.");
         auto mixed=boundary;mixed[0]=BRepBuilderAPI_MakeEdge(gp_Pnt(0,0,10),gp_Pnt(10,0,10)).Edge();
         require(!cad::makeBoundaryPatch64(mixed,&retained,&error)&&error.contains("nearest")&&retained.IsSame(explicitPatch),"S66 mixed-depth edge diagnostics.");
+        // C78: detached sewing, real pcurve witnesses, sharp seam and rollback.
+        const auto edgeA=BRepBuilderAPI_MakeEdge(gp_Pnt(0,0,0),gp_Pnt(10,0,0)).Edge();
+        const auto edgeB=BRepBuilderAPI_MakeEdge(gp_Pnt(0,5,0),gp_Pnt(10,5,0)).Edge();
+        TopoDS_Face planarA,planarB,sharpB;
+        require(cad::makeExtrudedSurface(edgeA,gp_Vec(0,5,0),&planarA,&error)&&cad::makeExtrudedSurface(edgeB,gp_Vec(0,5,0),&planarB,&error)&&cad::makeExtrudedSurface(edgeB,gp_Vec(0,0,5),&sharpB,&error),"C78 seam fixtures");
+        TopoDS_Shell reviewed;QString seamReport;
+        require(cad::reviewSewnSurface78({planarA,planarB},.01,.001,1,11,&reviewed,&seamReport,&error)&&!reviewed.IsNull(),"C78 detached sewing");
+        require(seamReport.contains("SAMPLED_TANGENT")&&seamReport.contains("free edges: 6"),"C78 planar tangent seam");
+        const auto before=reviewed;const auto reportBefore=seamReport;
+        require(!cad::reviewSewnSurface78({planarA,planarB},.01,.001,1,2,&reviewed,&seamReport,&error)&&reviewed.IsSame(before)&&seamReport==reportBefore,"C78 review rollback");
+        require(cad::reviewSewnSurface78({planarA,sharpB},.01,.001,1,11,&reviewed,&seamReport,&error)&&seamReport.contains("SAMPLED_POSITION_ONLY"),"C78 sharp seam witness");
+        require(BRepCheck_Analyzer(planarA).IsValid()&&BRepCheck_Analyzer(planarB).IsValid(),"C78 sources remain valid");
+        std::vector<TopoDS_Face> split78;QString splitReport;
+        require(cad::splitSurfaceAtPlane78(planarA,gp_Pln(gp_Pnt(4,0,0),gp_Dir(1,0,0)),&split78,&splitReport,&error)&&split78.size()==2,"C78 plane split");
+        double total78=0;for(const auto& f:split78){GProp_GProps p;BRepGProp::SurfaceProperties(f,p);total78+=p.Mass();}
+        require(std::abs(total78-50)<1e-6,"C78 split area conservation");
+        require(!cad::splitSurfaceAtPlane78(planarA,gp_Pln(gp_Pnt(100,0,0),gp_Dir(1,0,0)),&split78,&splitReport,&error)&&split78.size()==2,"C78 no-op split rollback");
+        require(cad::reviewSewnSurface78({planarA,planarB},.01,.001,1,11,&reviewed,&seamReport,&error),"C80 shell fixture");
+        // The adjoining faces occupy successive Y strips; X=4 crosses both.
+        require(cad::splitSurfaceAtPlane80(reviewed,gp_Pln(gp_Pnt(4,0,0),gp_Dir(1,0,0)),&split78,&splitReport,&error)&&split78.size()==4,"C80 shell face fragments");
+        require(cad::splitSurfaceAtPlane80(reviewed,gp_Pln(gp_Pnt(0,2,0),gp_Dir(0,1,0)),&split78,&splitReport,&error)&&split78.size()==3,"C81 split one of two adjoining faces");
+        // C81: cut across both adjoining faces, retain two connected shells.
+        std::vector<TopoDS_Shape> regions;QString groupReport;
+        require(cad::splitSurfaceRegions81(reviewed,gp_Pln(gp_Pnt(4,0,0),gp_Dir(1,0,0)),&regions,&groupReport,&error)&&regions.size()==2,"C81 connected trimmed regions");
+        double area81=0;for(const auto& r:regions){require(r.ShapeType()==TopAbs_SHELL&&BRepCheck_Analyzer(r).IsValid(),"C81 valid connected trimmed shell");GProp_GProps props;BRepGProp::SurfaceProperties(r,props);area81+=props.Mass();}
+        require(std::abs(area81-100)<1e-6,"C81 connected region area");
+        require(!cad::splitSurfaceRegions81(reviewed,gp_Pln(gp_Pnt(100,0,0),gp_Dir(1,0,0)),&regions,&groupReport,&error)&&regions.size()==2,"C81 invalid split rollback");
         std::cout<<"PASS: "<<assertions<<" surface-modeling assertions\n";
         return EXIT_SUCCESS;
     }catch(const std::exception& error){

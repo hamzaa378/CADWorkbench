@@ -1,0 +1,63 @@
+{
+  "schema": "cadworkbench-mega-c-pass3-verification-v1",
+  "predecessor_zip_sha256": "9aa38eb5460db2a98baf4a9d675f303697b948febf7318ecf1c70b4b91231b9b",
+  "priority": "80% Mega C / 20% A+B (not measured hours)",
+  "python": {
+    "discovered": 1316,
+    "passed": 1313,
+    "skipped": 3,
+    "failed": 0,
+    "exit_code": 0
+  },
+  "portable_gcc": {
+    "executables": 124,
+    "passed": 124,
+    "exit_code": 0
+  },
+  "focused": {
+    "manufacturing_stock80_gcc_assertions": 734,
+    "manufacturing_stock80_clang_assertions": 734,
+    "joint_reassociation_clang_assertions": 10029
+  },
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 790,
+    "lines_scanned": 117794,
+    "cpp_files": 264,
+    "python_files": 304,
+    "powershell_files": 9,
+    "portable_regressions": 124,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16436,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "independent_ocp_probe": {
+    "stock_initial_mm3": 19999.999999999996,
+    "stock_after_plunge_mm3": 19943.451332235385,
+    "stock_final_mm3": 19703.451332235385,
+    "removed_mm3": 296.5486677646113,
+    "expected_removed_mm3": 296.54866776461625,
+    "valid_single_solid": true,
+    "rotated_frame_local_xyz": [
+      4.0,
+      3.0,
+      5.0
+    ],
+    "shell_faces_before": 2,
+    "shell_faces_after": 4,
+    "shell_area_before_mm2": 99.99999999999999,
+    "shell_area_after_mm2": 99.99999999999997
+  },
+  "native_ctest_registrations": 130,
+  "native_compilation": "NOT_RUN",
+  "native_ctests": "NOT_RUN",
+  "live_ui": "NOT_RUN",
+  "manifest_entries": 1190,
+  "zip_entries": 1192,
+  "scope": "Source candidate; full portable suite after portable edits, final Python after native source edits. Independent OCP probe is not native C++ application execution."
+}

@@ -24,7 +24,13 @@ class GroupedEdgeRegression(unittest.TestCase):
         self.assertIn('anchor.size()!=(hasBody?7:4)',TREE)
         self.assertIn('fail(error,"Incomplete edge anchor.")',TREE)
     def test_no_silent_missing_anchor_fallback(self):
-        self.assertEqual(TREE.count('if(!resolveStableEdgeAnchor(input,anchor,&selected,error))return false;'),4)
+        guard='if(!resolveStableEdgeAnchor(input,anchor,&selected,error))return false;'
+        # C81 adds a fifth independent witnessed-edge operation. Keep the
+        # four historical constant-radius/chamfer guards independently pinned.
+        start=TREE.index('}else if(op.type=="Variable-radius edge fillet")')
+        end=TREE.index('}else if(op.type=="Fillet all edges"',start)
+        self.assertEqual(TREE[start:end].count(guard),1)
+        self.assertEqual((TREE[:start]+TREE[end:]).count(guard),4)
     def test_duplicate_group_rejected(self):
         self.assertIn('!selectedIndices.insert(selected).second',TREE)
     def test_duplicate_witness_scenario_retained(self):

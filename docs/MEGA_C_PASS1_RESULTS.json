@@ -1,0 +1,74 @@
+{
+  "phase": "Mega C Pass 1 C78",
+  "date": "2026-11-29",
+  "priority_allocation": {
+    "mega_c": 80,
+    "mega_ab": 20,
+    "measured_effort": false
+  },
+  "predecessor_sha256": "c04ea61b51ca93a5430ed0f3747ede89a62b08e67d050dbe3c55bd6711e193ba",
+  "python": {
+    "discovered": 1308,
+    "passed": 1305,
+    "skipped": 3,
+    "failed": 0
+  },
+  "portable_gcc_full": {
+    "passed": 122,
+    "failed": 0,
+    "note": "full run before final localized DXF table handles and numerical padding; final modified focused test rerun under GCC and Clang"
+  },
+  "focused_final": {
+    "manufacturing_review78_assertions_per_compiler": 25023,
+    "compilers": [
+      "GCC",
+      "Clang"
+    ],
+    "joint_reassociation75_assertions": 10029,
+    "joint_compilers": [
+      "GCC",
+      "Clang"
+    ]
+  },
+  "independent_kernel_probe": {
+    "seam_angles_deg": [
+      0,
+      90
+    ],
+    "free_edges": 6,
+    "plane_split_area_mm2": [
+      20,
+      30
+    ],
+    "nonintersecting_plane_faces": 1
+  },
+  "independent_dxf_probe": {
+    "entities": 13,
+    "lines": 10,
+    "circles": 3,
+    "units": "mm",
+    "audit_errors": 0,
+    "audit_repairs": 0
+  },
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 781,
+    "lines_scanned": 117177,
+    "cpp_files": 261,
+    "python_files": 300,
+    "powershell_files": 9,
+    "portable_regressions": 122,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16299,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_ctest_registrations": 130,
+  "native_build": "NOT_RUN",
+  "native_ctest": "NOT_RUN",
+  "live_ui": "NOT_RUN"
+}

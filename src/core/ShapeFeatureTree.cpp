@@ -1,3 +1,4 @@
+#include "Manufacturing81.h"
 #include "ShapeFeatureTree.h"
 #include "FeatureDependencyPlan.h"
 #include "CircularEdgeLineage.h"
@@ -23,6 +24,7 @@
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
+#include <TopoDS_Vertex.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_Circle.hxx>
@@ -88,6 +90,7 @@ const QMap<QString,QStringList>& specifications(){
         {"Uniform scale",{"factor"}},
         {"Fillet all edges",{"radius"}}, {"Chamfer all edges",{"distance"}},
         {"Fillet selected edge",{"edge_index","radius"}},
+        {"Variable-radius edge fillet",{"edge_index","radius_start","radius_end"}},
         {"Chamfer selected edge",{"edge_index","distance"}},
         // One editable operation for a selected edge GROUP, each with its own
         // persisted geometric witness. This avoids fragile positional lists.
@@ -193,7 +196,7 @@ bool completeOptionalFields(const QMap<QString,double>& values,const QStringList
 }
 
 bool usesStableEdge(const QString& type){
-    return type=="Fillet selected edge"||type=="Chamfer selected edge";
+    return type=="Fillet selected edge"||type=="Chamfer selected edge"||type=="Variable-radius edge fillet";
 }
 bool usesPlanarFace(const QString& type){
     return type=="Sketch polygon face boss"||type=="Sketch polygon face pocket"||
@@ -1138,6 +1141,12 @@ bool validateOne(const ShapeFeatureNode& node,QString* error){
              name=="width"||name=="height"||name=="thickness"||
              name=="head_radius"||name=="recess_depth")&&(v<1e-5||v>1e6))){
             fail(error,QStringLiteral("Feature '%1' has an out-of-range %2.").arg(node.id,name));return false;
+        }
+    }
+    if(node.type=="Variable-radius edge fillet"){
+        if(!hasEdgeAnchor||!hasEdgeBody||!hasEdgeWitness||node.parameters.value("edge_curve_kind")!=1.0||
+           node.parameters.value("radius_start")<1e-5||node.parameters.value("radius_end")<1e-5){
+            fail(error,"Variable-radius fillet needs a witnessed straight edge and two positive radii.");return false;
         }
     }
     if(node.type=="Face counterbore through all"||node.type=="Face countersink through all"){
@@ -2334,6 +2343,30 @@ bool rebuildShapeFeatureTree(const TopoDS_Shape& source,bool surface,
                     draft.Build();
                     if(!draft.IsDone()){fail(error,"CAD kernel could not build the face draft.");return false;}
                     next=draft.Shape();
+                }else if(op.type=="Variable-radius edge fillet"){
+                    if(surface){fail(error,"Variable-radius fillet requires a solid.");return false;}
+                    QMap<QString,double> anchor;
+                    for(const auto& key:kEdgeAnchorFields)anchor.insert(key,op.parameters.value(key));
+                    for(const auto& key:kEdgeBodyFields)anchor.insert(key,op.parameters.value(key));
+                    for(const auto& key:kEdgeWitnessFields)anchor.insert(key,op.parameters.value(key));
+                    int selected=0;if(!resolveStableEdgeAnchor(input,anchor,&selected,error))return false;
+                    TopTools_IndexedMapOfShape edges;TopExp::MapShapes(input,TopAbs_EDGE,edges);
+                    if(selected<1||selected>edges.Extent()){fail(error,"Variable fillet edge is missing.");return false;}
+                    const auto edge=TopoDS::Edge(edges.FindKey(selected));
+                    if(BRepAdaptor_Curve(edge).GetType()!=GeomAbs_Line){fail(error,"Variable-radius fillet currently requires a straight edge.");return false;}
+                    auto fillet=std::make_shared<BRepFilletAPI_MakeFillet>(input);fillet->Add(edge);
+                    const int contour=fillet->Contour(edge);
+                    if(contour<=0||fillet->NbContours()!=1||fillet->NbEdges(contour)!=1){fail(error,"Variable-radius fillet requires one unambiguous single-edge contour.");return false;}
+                    const auto first=fillet->FirstVertex(contour),last=fillet->LastVertex(contour);
+                    if(first.IsNull()||last.IsNull()||first.IsSame(last)){fail(error,"Open contour endpoints are required.");return false;}
+                    const auto a=BRep_Tool::Pnt(first),b=BRep_Tool::Pnt(last);double r1=0,r2=0;
+                    if(!manufacture81::radii({v("edge_tangent_x"),v("edge_tangent_y"),v("edge_tangent_z")},
+                       {a.X(),a.Y(),a.Z()},{b.X(),b.Y(),b.Z()},v("edge_length"),v("radius_start"),v("radius_end"),&r1,&r2)){
+                        fail(error,"Variable fillet spine changed length or direction; reselect the edge.");return false;
+                    }
+                    fillet->SetRadius(r1,r2,contour,1);fillet->Build();
+                    if(!fillet->IsDone()){fail(error,"Kernel could not build the variable-radius fillet.");return false;}
+                    next=fillet->Shape();producedHistory=fillet;
                 }else if(op.type=="Fillet all edges"||op.type=="Fillet selected edge"||
                          op.type=="Fillet selected edges"){
                     if(surface){fail(error,"Edge fillets require a solid.");return false;}

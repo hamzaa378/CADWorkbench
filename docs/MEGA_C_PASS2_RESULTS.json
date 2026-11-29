@@ -1,0 +1,71 @@
+{
+  "phase": "Mega C Pass 2 C79",
+  "predecessor_zip_sha256": "9ab229872f862a72b2e5f55643a0fe67519cb2bd4908db02a3824783089bd816",
+  "priority_allocation": {
+    "mega_c": 80,
+    "mega_ab": 20,
+    "measured_effort": false
+  },
+  "python": {
+    "discovered": 1313,
+    "passed": 1310,
+    "skipped": 3,
+    "failed": 0
+  },
+  "portable_gcc": {
+    "passed": 123,
+    "failed": 0
+  },
+  "focused_gcc_clang": {
+    "folded_manufacture79_assertions_per_compiler": 3349,
+    "joint_reassociation75_assertions_per_compiler": 10029
+  },
+  "independent_occt_probe": {
+    "fold": {
+      "base_volume": 15907.964473723092,
+      "base_cylindrical_faces": 4,
+      "final_volume": 15593.805208364125,
+      "removed_volume": 314.1592653589778,
+      "final_cylindrical_faces": 7
+    },
+    "flat": {
+      "base_volume": 15779.787493456639,
+      "base_cylindrical_faces": 0,
+      "final_volume": 15465.628228097656,
+      "removed_volume": 314.1592653589796,
+      "final_cylindrical_faces": 3
+    }
+  },
+  "native_scene_brep_extraction": {
+    "actual_prior_windows_scene": true,
+    "schema": "cadworkbench.scene.v24",
+    "body_count": 1,
+    "occt_valid_brep": true
+  },
+  "static_source_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 785,
+    "lines_scanned": 117469,
+    "cpp_files": 262,
+    "python_files": 302,
+    "powershell_files": 9,
+    "portable_regressions": 123,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16346,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_ctest_registrations": 130,
+  "native_windows_build": "NOT_RUN",
+  "live_ui": "NOT_RUN",
+  "limitations": [
+    "Independent frozen perforated pair, no cut/refold history propagation",
+    "Aligned stock axes, AABB fixture screening only",
+    "Raw B-rep extraction, not feature history or assembly recovery",
+    "No general moving planar joints, passive graph reassociation or editable nested assembly documents"
+  ]
+}

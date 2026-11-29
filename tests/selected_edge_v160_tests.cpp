@@ -83,6 +83,24 @@ int main(int argc,char** argv){
             require(!reopened.setShapeFeatureTree(bodyId,{damaged},&error),
                     "Partial edge anchor was accepted");
         }
+        // C81: real variable-radius feature, stable anchor, persistence and rollback.
+        {
+            cad::SceneDocument doc;require(doc.addPrimitive(cad::Primitive::Box,{30,20,12},&error),"C81 variable fillet box");
+            const QString id=doc.parts().first().id;QMap<QString,double> anchor;
+            require(cad::captureStableEdgeAnchor(doc.find(id)->shape,1,&anchor,&error),"C81 straight edge witness");
+            cad::ShapeFeatureNode node;node.id="variable_blend";node.type="Variable-radius edge fillet";
+            node.parameters=anchor;node.parameters.insert("edge_index",1);node.parameters.insert("radius_start",.5);node.parameters.insert("radius_end",1.5);
+            require(doc.setShapeFeatureTree(id,{node},&error),"C81 actual variable fillet");
+            const double blended=volume(doc.find(id)->shape);require(blended>7100&&blended<7200,"C81 valid fillet volume");
+            auto invalid=node;invalid.parameters["radius_end"]=-1;const QString token=doc.find(id)->geometryToken;
+            require(!doc.setShapeFeatureTree(id,{invalid},&error)&&doc.find(id)->geometryToken==token,"C81 bad radius rollback");
+            require(doc.undo()&&doc.redo()&&doc.shapeFeatureTreeCurrent(id),"C81 undo redo");
+            cad::ShapeFeatureNode shift;shift.id="translated";shift.type="Translate";shift.parameters={{"x",1400.0},{"y",-900.0},{"z",360.0}};
+            require(doc.setShapeFeatureTree(id,{shift,node},&error)&&std::abs(volume(doc.find(id)->shape)-blended)<1e-4,"C81 translated anchored blend");
+            QTemporaryDir tmp;require(tmp.isValid(),"C81 temp folder");const auto path=tmp.filePath("variable-fillet.cadscene");
+            require(doc.saveAs(path,&error),"C81 save");cad::SceneDocument loaded;
+            require(loaded.load(path,&error)&&loaded.shapeFeatureTreeCurrent(id)&&loaded.find(id)->shapeFeatureNodes.last().parameters.value("radius_end")==1.5,"C81 reopen persistent radii");
+        }
         // NURBS witness: splitting a B-spline keeps its parameterized interior
         // point when exactly one successor contains it; crossing that point
         // becomes ambiguous and must not silently choose either half.

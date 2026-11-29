@@ -1,5 +1,23 @@
 #include "SurfaceModeling.h"
 #include "BoundaryLoop64.h"
+#include "ManufacturingReview78.h"
+#include <BRepBuilderAPI_Sewing.hxx>
+#include <BRepBuilderAPI_Transform.hxx>
+#include <BRep_Builder.hxx>
+#include <TopoDS_Shell.hxx>
+#include <gp_Ax3.hxx>
+#include <gp_Trsf.hxx>
+#include <algorithm>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepAlgoAPI_Splitter.hxx>
+#include <Bnd_Box.hxx>
+#include <BRepBndLib.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_IndexedMapOfShape.hxx>
+#include <Geom2d_Curve.hxx>
+#include <gp_Pnt2d.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Vec.hxx>
 #include <BRepOffsetAPI_MakeFilling.hxx>
 #include <BRep_Tool.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -299,4 +317,132 @@ bool extendSurfaceFace(const TopoDS_Face& source,double extensionMm,
     }
 }
 
+bool reviewSewnSurface78(const std::vector<TopoDS_Shape>& sources,double sewTolerance,
+                         double gapLimit,double angleLimit,int sampleCount,
+                         TopoDS_Shell* output,QString* report,QString* error){
+    if(!output||!report||sources.empty()||sources.size()>100||!std::isfinite(sewTolerance)||sewTolerance<1e-7||sewTolerance>1||!std::isfinite(gapLimit)||gapLimit<=0||gapLimit>1||!std::isfinite(angleLimit)||angleLimit<0||angleLimit>90||sampleCount<3||sampleCount>101)
+        return fail(error,"Invalid seam review inputs.");
+    try {
+        BRepBuilderAPI_Sewing sewing(sewTolerance,true,true,true,false);
+        TopTools_IndexedMapOfShape inputFaces;
+        for(const auto& source:sources){
+            if(!validSurfaceOnly(source))return fail(error,"Review requires valid face or shell sources.");
+            TopExp::MapShapes(source,TopAbs_FACE,inputFaces);
+            BRepBuilderAPI_Copy copy(source);if(!copy.IsDone()||copy.Shape().IsNull())return fail(error,"Cannot detach source surface.");
+            sewing.Add(copy.Shape());
+        }
+        if(inputFaces.Extent()>128)return fail(error,"Surface review exceeds 128 faces.");
+        sewing.Perform();const auto sewn=sewing.SewedShape();
+        if(sewn.IsNull())return fail(error,"Sewing produced no shape.");
+        TopoDS_Shell shell;int shellCount=0;
+        if(sewn.ShapeType()==TopAbs_SHELL){shell=TopoDS::Shell(sewn);shellCount=1;}
+        else for(TopExp_Explorer it(sewn,TopAbs_SHELL);it.More();it.Next()){shell=TopoDS::Shell(it.Current());++shellCount;}
+        TopTools_IndexedMapOfShape allFaces,faces,edges;
+        TopExp::MapShapes(sewn,TopAbs_FACE,allFaces);
+        if(shellCount!=1||!validSurfaceOnly(shell))return fail(error,"Review needs one connected valid sewn shell.");
+        TopExp::MapShapes(shell,TopAbs_FACE,faces);TopExp::MapShapes(shell,TopAbs_EDGE,edges);
+        if(faces.Extent()!=inputFaces.Extent()||allFaces.Extent()!=faces.Extent()||edges.Extent()>2048)return fail(error,"Sewing changed face inventory or exceeds edge budget.");
+        int freeEdges=0,degenerate=0,unreviewed=0,nonmanifold=0,reviewed=0,position=0,tangent=0;
+        QStringList rows;
+        for(int i=1;i<=edges.Extent();++i){
+            const auto edge=TopoDS::Edge(edges(i));
+            if(BRep_Tool::Degenerated(edge)){++degenerate;continue;}
+            std::vector<TopoDS_Face> adjacent;
+            for(int j=1;j<=faces.Extent();++j){const auto f=TopoDS::Face(faces(j));for(TopExp_Explorer it(f,TopAbs_EDGE);it.More();it.Next())if(it.Current().IsSame(edge))adjacent.push_back(f);}
+            if(adjacent.size()==1){++freeEdges;continue;}
+            if(adjacent.size()!=2){++nonmanifold;continue;}
+            if(adjacent[0].IsSame(adjacent[1])||!BRep_Tool::SameParameter(edge)){++unreviewed;continue;}
+            try {
+                double a0=0,a1=0,b0=0,b1=0;
+                const auto ca=BRep_Tool::CurveOnSurface(edge,adjacent[0],a0,a1);
+                const auto cb=BRep_Tool::CurveOnSurface(edge,adjacent[1],b0,b1);
+                if(ca.IsNull()||cb.IsNull()||!std::isfinite(a0)||!std::isfinite(a1)||!std::isfinite(b0)||!std::isfinite(b1)||a1<=a0||std::abs(a0-b0)>1e-8||std::abs(a1-b1)>1e-8){++unreviewed;continue;}
+                BRepAdaptor_Surface sa(adjacent[0]),sb(adjacent[1]);std::vector<review78::SeamSample> samples;
+                for(int k=0;k<sampleCount;++k){
+                    const double t=a0+(a1-a0)*(k+.5)/sampleCount;const auto u=ca->Value(t),v=cb->Value(t);
+                    gp_Pnt pa,pb;gp_Vec ua,va,ub,vb;sa.D1(u.X(),u.Y(),pa,ua,va);sb.D1(v.X(),v.Y(),pb,ub,vb);
+                    const auto na=ua.Crossed(va),nb=ub.Crossed(vb);
+                    samples.push_back({{pa.X(),pa.Y(),pa.Z()},{pb.X(),pb.Y(),pb.Z()},{na.X(),na.Y(),na.Z()},{nb.X(),nb.Y(),nb.Z()}});
+                }
+                review78::SeamReview r;if(!review78::seam(samples,gapLimit,angleLimit,&r)){++unreviewed;continue;}
+                ++reviewed;if(r.positional)++position;if(r.tangent)++tangent;
+                rows<<QStringLiteral("Edge %1: gap %2 mm, tangent-plane angle %3 deg, %4").arg(i).arg(r.gap,0,'g',8).arg(r.angle,0,'g',8).arg(r.tangent?QStringLiteral("SAMPLED_TANGENT"):r.positional?QStringLiteral("SAMPLED_POSITION_ONLY"):QStringLiteral("GAP_LIMIT_EXCEEDED"));
+            }catch(const Standard_Failure&){++unreviewed;}
+        }
+        const QString summary=QStringLiteral("Detached sewing review — sampled evidence only\nFaces: %1; free edges: %2; degenerate edges: %3; nonmanifold/unpaired edges: %4\nReviewed shared edges: %5; positional passes: %6; tangent-plane passes: %7; unreviewed seams: %8\nNo continuous G1, orientation, watertightness or manufacturing certification.\n\n").arg(faces.Extent()).arg(freeEdges).arg(degenerate).arg(nonmanifold).arg(reviewed).arg(position).arg(tangent).arg(unreviewed)+rows.join('\n');
+        if(nonmanifold)return fail(error,"Nonmanifold or unpaired sewn edge; no candidate returned.");
+        *output=shell;*report=summary;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(error,QString::fromUtf8(e.what()));}
+     catch(const std::exception& e){return fail(error,QString::fromUtf8(e.what()));}
+}
+
+bool splitSurfaceAtPlane80(const TopoDS_Shape& source,const gp_Pln& plane,
+                           std::vector<TopoDS_Face>* fragments,QString* report,QString* error){
+    if(!fragments||!report||!validSurfaceOnly(source))return fail(error,"Plane splitting requires one valid surface face or shell.");
+    try{
+        BRepBuilderAPI_Copy copy(source);if(!copy.IsDone()||copy.Shape().IsNull())return fail(error,"Cannot detach split source.");
+        Bnd_Box bounds;BRepBndLib::Add(copy.Shape(),bounds);if(bounds.IsVoid()||bounds.IsOpen())return fail(error,"Plane split needs finite source bounds.");
+        double xmin,ymin,zmin,xmax,ymax,zmax;bounds.Get(xmin,ymin,zmin,xmax,ymax,zmax);
+        const auto o=plane.Location();double extent=0;
+        for(double x:{xmin,xmax})for(double y:{ymin,ymax})for(double z:{zmin,zmax})extent=std::max(extent,o.Distance(gp_Pnt(x,y,z)));
+        if(!std::isfinite(extent)||extent>1e7)return fail(error,"Plane tool exceeds supported coordinate extent.");
+        const double span=extent+std::max(1.,extent*.01);BRepBuilderAPI_MakeFace tool(plane,-span,span,-span,span);
+        if(!tool.IsDone())return fail(error,"Cannot construct covering planar tool.");
+        NCollection_List<TopoDS_Shape> args,tools;args.Append(copy.Shape());tools.Append(tool.Face());
+        BRepAlgoAPI_Splitter splitter;splitter.SetArguments(args);splitter.SetTools(tools);splitter.SetNonDestructive(true);splitter.Build();
+        if(!splitter.IsDone()||splitter.Shape().IsNull())return fail(error,"Plane split did not produce a valid partition.");
+        const auto split=splitter.Shape();TopTools_IndexedMapOfShape faces;TopExp::MapShapes(split,TopAbs_FACE,faces);
+        TopTools_IndexedMapOfShape originalFaces;TopExp::MapShapes(source,TopAbs_FACE,originalFaces);
+        if(faces.Extent()<=originalFaces.Extent()||faces.Extent()>128)return fail(error,"Plane did not divide any source face or exceeded fragment budget.");
+        GProp_GProps original;BRepGProp::SurfaceProperties(source,original);double sum=0;std::vector<TopoDS_Face> result;QStringList lines;
+        for(int i=1;i<=faces.Extent();++i){const auto face=TopoDS::Face(faces(i));if(!validSurfaceOnly(face))return fail(error,"Invalid plane-split fragment.");GProp_GProps props;BRepGProp::SurfaceProperties(face,props);sum+=props.Mass();result.push_back(face);const auto c=props.CentreOfMass();lines<<QStringLiteral("Fragment %1: %2 mm²; centroid (%3, %4, %5)").arg(i).arg(props.Mass(),0,'g',10).arg(c.X(),0,'g',8).arg(c.Y(),0,'g',8).arg(c.Z(),0,'g',8);}
+        if(!std::isfinite(sum)||std::abs(sum-original.Mass())>std::max(1e-7,original.Mass()*1e-7))return fail(error,"Plane fragments failed area conservation.");
+        *report=QStringLiteral("Detached plane split: original %1 mm², fragments %2 mm². Source unchanged.\n").arg(original.Mass(),0,'g',10).arg(sum,0,'g',10)+lines.join('\n');*fragments=std::move(result);if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(error,QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(error,QString::fromUtf8(e.what()));}
+}
+
+bool splitSurfaceAtPlane78(const TopoDS_Face& source,const gp_Pln& plane,
+                           std::vector<TopoDS_Face>* fragments,QString* report,QString* error){
+    return splitSurfaceAtPlane80(source,plane,fragments,report,error);
+}
+bool splitSurfaceRegions81(const TopoDS_Shape& source,const gp_Pln& plane,
+    std::vector<TopoDS_Shape>* regions,QString* report,QString* error){
+    if(!regions||!report)return fail(error,"Provide outputs for the connected trim review.");
+    std::vector<TopoDS_Face> faces;QString splitReport;
+    if(!splitSurfaceAtPlane80(source,plane,&faces,&splitReport,error))return false;
+    try{
+        gp_Trsf toPlane;toPlane.SetTransformation(plane.Position());
+        const auto n=faces.size();std::vector<int> side(n),group(n,-1);
+        TopTools_IndexedMapOfShape edges;std::vector<std::vector<size_t>> adjacent;
+        // Use a tight geometry-derived signed Z bound in the splitting plane.
+        // An uncertain or coplanar fragment is not silently assigned to a side.
+        for(size_t i=0;i<n;++i){
+            BRepBuilderAPI_Transform placed(faces[i],toPlane,true);if(!placed.IsDone())return fail(error,"Trim side transformation failed.");
+            Bnd_Box b;BRepBndLib::AddOptimal(placed.Shape(),b,false,false);if(b.IsVoid()||b.IsOpen())return fail(error,"Trim fragment bounds are unbounded.");
+            double x,y,z,u,v,w;b.Get(x,y,z,u,v,w);constexpr double tol=1e-6;
+            if(z>=-tol&&w>tol)side[i]=1;else if(w<=tol&&z< -tol)side[i]=-1;
+            else return fail(error,"Coplanar or unresolved fragment side; use individual face review instead.");
+            TopTools_IndexedMapOfShape unique;TopExp::MapShapes(faces[i],TopAbs_EDGE,unique);
+            for(int j=1;j<=unique.Extent();++j){const auto edge=TopoDS::Edge(unique(j));if(BRep_Tool::Degenerated(edge))continue;
+                const int k=edges.Add(edge);if(edges.Extent()>4096)return fail(error,"Trim connectivity exceeds edge budget.");
+                if(adjacent.size()<static_cast<size_t>(k))adjacent.resize(static_cast<size_t>(k));adjacent[static_cast<size_t>(k-1)].push_back(i);}
+        }
+        std::vector<std::vector<size_t>> links(n);
+        for(const auto& edge:adjacent){if(edge.size()>2)return fail(error,"Nonmanifold trim partition.");if(edge.size()==2&&side[edge[0]]==side[edge[1]]){links[edge[0]].push_back(edge[1]);links[edge[1]].push_back(edge[0]);}}
+        std::vector<TopoDS_Shape> result;QStringList lines;double total=0;
+        for(size_t root=0;root<n;++root){if(group[root]>=0)continue;const int id=static_cast<int>(result.size());
+            std::vector<size_t> queue{root};group[root]=id;
+            for(size_t at=0;at<queue.size();++at)for(size_t j:links[queue[at]])if(group[j]<0){group[j]=id;queue.push_back(j);}
+            TopoDS_Shape region;if(queue.size()==1)region=faces[root];else{
+                BRep_Builder builder;TopoDS_Shell shell;builder.MakeShell(shell);for(size_t j:queue)builder.Add(shell,faces[j]);region=shell;
+            }
+            if(!validSurfaceOnly(region))return fail(error,"Connected trim group is not a valid face or shell; no region created.");
+            GProp_GProps props;BRepGProp::SurfaceProperties(region,props);total+=props.Mass();result.push_back(region);
+            lines<<QStringLiteral("Region %1: %2 side, %3 faces, %4 mm²").arg(id+1).arg(side[root]>0?QStringLiteral("positive"):QStringLiteral("negative")).arg(static_cast<qulonglong>(queue.size())).arg(props.Mass(),0,'g',10);
+        }
+        GProp_GProps original;BRepGProp::SurfaceProperties(source,original);
+        if(result.size()<2||!std::isfinite(total)||std::abs(total-original.Mass())>std::max(1e-7,original.Mass()*1e-7))return fail(error,"Connected trim area or partition audit failed.");
+        *report=QStringLiteral("Connected trim groups based on shared edges (no gap stitching). Source unchanged.\n")+lines.join('\n');*regions=std::move(result);if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(error,QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(error,QString::fromUtf8(e.what()));}
+}
 } // namespace cad

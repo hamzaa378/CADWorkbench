@@ -81,6 +81,12 @@ add_library(cadcore STATIC
     src/core/LinkedFlatDevelopmentAudit.h
     src/core/FoldedContourTopology.h
     src/core/SheetMetal.cpp
+    src/core/ManufacturingReview78.h
+    src/core/FoldedManufacture79.h
+    src/core/ManufacturingStock80.h
+    src/core/ManufacturingStock80.cpp
+    src/core/Manufacturing81.h
+    src/core/ManufacturingComparison81.cpp
     src/core/SurfaceModeling.h
     src/core/SurfaceModeling.cpp
     src/core/DocumentRevisionHistory.h
@@ -566,7 +572,7 @@ if(BUILD_TESTING)
     add_test(NAME cadcore_custom_plane_extrusion COMMAND cadcore_tests --custom-plane-extrusion)
     add_test(NAME cadcore_custom_axis_revolve COMMAND cadcore_tests --custom-axis-revolve)
     if(MSVC)
-        target_compile_options(cadcore_tests PRIVATE /utf-8 /W4)
+        target_compile_options(cadcore_tests PRIVATE /utf-8 /W4 /bigobj)
     endif()
     add_test(NAME cadcore_geometry_and_persistence COMMAND cadcore_tests)
     add_test(NAME cadcore_body_schedule_csv COMMAND cadcore_tests --body-schedule-csv)

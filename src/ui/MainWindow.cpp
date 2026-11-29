@@ -1592,6 +1592,9 @@ void MainWindow::buildUi() {
     auto* surfaceThickenAction=create->addAction("Thicken selected surface body into a solid...",this,&MainWindow::thickenSelectedSurface);
     auto* surfaceStitchAction=create->addAction("Stitch selected surface bodies into solids...",this,&MainWindow::stitchSelectedSurfaces);
     create->addAction("Sew selected surfaces into one shell...",this,&MainWindow::sewSelectedSurfaces);
+    create->addAction("Review sewn surface seams and create shell...",this,&MainWindow::reviewSurfaceSewing78)->setObjectName("C78SewReviewAction");
+    create->addAction("Split surface face by arbitrary plane...",this,&MainWindow::reviewPlaneSplit78)->setObjectName("C78PlaneSplitAction");
+    create->addAction("Trim connected surface regions by plane...",this,&MainWindow::reviewPlaneRegions81)->setObjectName("C81TrimRegionsAction");
     create->addAction("Trim surface with a solid...",this,&MainWindow::trimSelectedSurface);
     create->addAction("Split surface with a solid...",this,&MainWindow::splitSelectedSurface);
     auto* sheetCreateAction=create->addAction("Folded sheet-metal body...",this,&MainWindow::createFoldedSheetMetal);
@@ -1766,6 +1769,10 @@ void MainWindow::buildUi() {
     drill48->setObjectName("S48DrillPathAction");
     auto* facing49=inspect->addAction("Nominal facing path planner...",this,&MainWindow::showFacing49);
     facing49->setObjectName("S49FacingAction");
+    inspect->addAction("Develop folded sheet with proposed holes...",this,&MainWindow::reviewSheetLayout78)->setObjectName("C78SheetLayoutAction");
+    inspect->addAction("Recognize CAD bores and plan nominal drilling...",this,&MainWindow::reviewCadBorePath81)->setObjectName("C81BorePathAction");
+    inspect->addAction("Compare machined stock to target solid...",this,&MainWindow::reviewStockComparison81)->setObjectName("C81StockComparisonAction");
+    inspect->addAction("Review nominal toolpath against fixture envelopes...",this,&MainWindow::reviewFixturePath78)->setObjectName("C78FixtureReviewAction");
     auto* pocket50=inspect->addAction("Nominal pocket path planner...",this,&MainWindow::showPocket50);
     pocket50->setObjectName("S50PocketAction");
     inspect->addAction("Planar contour and bend worksheet...",this,&MainWindow::showPlanarWorkshop60)->setObjectName("S60PlanarWorkshopAction");
@@ -6341,6 +6348,7 @@ void MainWindow::editGeneralFeatureTree(){
         if(type=="Fillet all edges")return QStringList{"radius"};
         if(type=="Chamfer all edges")return QStringList{"distance"};
         if(type=="Fillet selected edge")return QStringList{"edge_index","radius"};
+        if(type=="Variable-radius edge fillet")return QStringList{"edge_index","radius_start","radius_end"};
         if(type=="Chamfer selected edge")return QStringList{"edge_index","distance"};
         if(type=="Cylinder cut arbitrary axis")
             return QStringList{"x","y","z","axis_x","axis_y","axis_z","radius","depth"};
@@ -6793,11 +6801,15 @@ void MainWindow::editGeneralFeatureTree(){
                 "and start_angle_degrees. Every hole must fit the selected face.",&input);
             help->setWordWrap(true);form->addRow(help);
         }
+        if(node->type=="Variable-radius edge fillet"){
+            if(!node->parameters.contains("edge_x")&&pickedUniqueEdgeIndex<1){QMessageBox::warning(&dialog,"Variable-radius fillet","Select one current straight edge before opening the feature graph.");return false;}
+            auto* help=new QLabel("Start radius is at the low end along the dominant saved tangent coordinate; end radius is at the high end. One straight edge only. Changed length or direction requires reselection.",&input);help->setWordWrap(true);form->addRow(help);
+        }
         QMap<QString,QDoubleSpinBox*> fields;
         for(const QString& name:names(node->type)){
             auto* value=new QDoubleSpinBox(&input);
             const bool count=name=="count"||name=="columns"||name=="rows";
-            const bool positive=name=="factor"||name=="radius"||name=="distance"||
+            const bool positive=name=="factor"||name=="radius"||name=="radius_start"||name=="radius_end"||name=="distance"||
                 name=="depth"||name=="width"||name=="height"||name=="thickness"||
                 name=="outer_radius"||name=="inner_radius"||name=="width0"||name=="depth0"||
                 name=="width1"||name=="depth1"||name=="path_length"||
@@ -6819,7 +6831,7 @@ void MainWindow::editGeneralFeatureTree(){
             value->setValue(node->parameters.value(name,
                 name=="edge_index"?(pickedUniqueEdgeIndex>0?pickedUniqueEdgeIndex:1):
                 name=="face_index"?faceDefault:
-                name=="factor"?1.0:name=="radius"?2.0:
+                name=="factor"?1.0:name=="radius"?2.0:name=="radius_start"?0.5:name=="radius_end"?1.5:
                 name=="center_spacing"?12.0:name=="pitch_u"||name=="pitch_v"?10.0:
                 name=="pcd"?14.0:name=="columns"||name=="rows"?2.0:name=="depth"?10.0:
                 name=="head_radius"?4.0:name=="recess_depth"?3.0:
@@ -6832,6 +6844,7 @@ void MainWindow::editGeneralFeatureTree(){
                 name=="axis_z"||name=="normal_z"?1.0:
                 name=="dx"?30.0:
                 name=="angle_degrees"?5.0:0.0));
+            if(node->type=="Variable-radius edge fillet"&&name=="edge_index")value->setEnabled(false);
             form->addRow(name,value);fields.insert(name,value);
         }
         auto* confirm=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&input);
@@ -6910,7 +6923,7 @@ void MainWindow::editGeneralFeatureTree(){
             "Sketch multi-section loft Z",
             "Sketch polygon revolve axis",
             "Fillet all edges","Chamfer all edges",
-            "Fillet selected edge","Chamfer selected edge",
+            "Fillet selected edge","Chamfer selected edge","Variable-radius edge fillet",
             "Fillet selected edges","Chamfer selected edges",
             "Fuse branches","Subtract branches","Intersect branches"};
         QDialog picker(&dialog);
@@ -6957,7 +6970,7 @@ void MainWindow::editGeneralFeatureTree(){
         const int position=list->currentRow();
         // Witnesses were taken from the current visible final shape, so a
         // newly captured group MUST be appended after all existing stages.
-        const int insert=(type=="Fillet selected edges"||type=="Chamfer selected edges")?
+        const int insert=(type=="Fillet selected edges"||type=="Chamfer selected edges"||type=="Variable-radius edge fillet")?
             nodes.size():(position<0?nodes.size():position+1);
         if(insert==nodes.size()&&pickedFaces.size()==1&&pickedFaces.first().partId==id&&
            (type=="Sketch polygon face boss"||type=="Sketch polygon face pocket"||
@@ -6975,7 +6988,7 @@ void MainWindow::editGeneralFeatureTree(){
                 for(auto it=anchor.cbegin();it!=anchor.cend();++it)node.parameters.insert(it.key(),it.value());
         }
         if(insert==nodes.size()&&pickedUniqueEdgeIndex>0&&
-           (type=="Fillet selected edge"||type=="Chamfer selected edge")&&
+           (type=="Fillet selected edge"||type=="Chamfer selected edge"||type=="Variable-radius edge fillet")&&
            static_cast<int>(node.parameters.value("edge_index"))==pickedUniqueEdgeIndex){
             QMap<QString,double> anchor;QString reason;
             if(cad::captureStableEdgeAnchor(body->shape,pickedUniqueEdgeIndex,&anchor,&reason))

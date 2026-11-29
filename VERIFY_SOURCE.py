@@ -163,6 +163,27 @@ def main():
     mega_b5 = ROOT / 'docs/mega_b_pass5_baseline/SHA256SUMS.txt'
     require(sha(mega_b5) == '541a0cee0b3596497b1741765c93437d8777222011bf953a46dad8ae10beac24', 'Mega B Pass 5 predecessor mismatch')
     require(set(read_manifest(mega_b5)).issubset(expected), 'Mega B Pass 5 files omitted')
+    mega_ab_release = ROOT / 'docs/mega_c_pass1_baseline/SHA256SUMS.txt'
+    require(sha(mega_ab_release) == 'c8cd2876dfcc9d361daac33325384e57f9a358b109d7295257e2f7cc217fea76', 'Mega A+B publication predecessor mismatch')
+    require(set(read_manifest(mega_ab_release)).issubset(expected), 'Mega A+B publication files omitted')
+    mega_c1 = ROOT / 'docs/mega_c_pass2_baseline/SHA256SUMS.txt'
+    require(sha(mega_c1) == 'e4ba8054237b5a9275f57faa57ce6071c8fc12a11848d4afb2a870e3e967b3d6', 'Mega C Pass 1 predecessor mismatch')
+    require(set(read_manifest(mega_c1)).issubset(expected), 'Mega C Pass 1 files omitted')
+    mega_c2 = ROOT / 'docs/mega_c_pass3_baseline/SHA256SUMS.txt'
+    require(sha(mega_c2) == 'b41e4c8d9924797d3b2d76512c1ab5d7c2479256b4c2a59ed5a80bfbb59ad172', 'Mega C Pass 2 predecessor mismatch')
+    require(set(read_manifest(mega_c2)).issubset(expected), 'Mega C Pass 2 files omitted')
+    mega_c3 = ROOT / 'docs/mega_c_pass4_baseline/SHA256SUMS.txt'
+    require(sha(mega_c3) == '0b4849bcc9c57b36c83a60d65830b614a119857f7b0a69b6cb0b0234602f9ca2', 'Mega C Pass 3 predecessor mismatch')
+    require(set(read_manifest(mega_c3)).issubset(expected), 'Mega C Pass 3 files omitted')
+    mega_c4 = ROOT / 'docs/mega_c_pass5_baseline/SHA256SUMS.txt'
+    require(sha(mega_c4) == '25950068d2413e5e203615280c169702b5c8a7d2c1bb7c64cc5573018eb07a3e', 'Mega C Pass 4 predecessor mismatch')
+    require(set(read_manifest(mega_c4)).issubset(expected), 'Mega C Pass 4 files omitted')
+    mega_c5 = ROOT / 'docs/mega_c_pass5_integration_baseline/SHA256SUMS.txt'
+    require(sha(mega_c5) == '6fee6c247b6a331774691ddf2375a0f1bc69dbf23a3ff75a25613342ac405f0a', 'Mega C Pass 5 predecessor mismatch')
+    require(set(read_manifest(mega_c5)).issubset(expected), 'Mega C Pass 5 files omitted')
+    c83 = ROOT / 'docs/c83_native_verified_baseline/SHA256SUMS.txt'
+    require(sha(c83) == '498d59117269360a8b4fb7333724d01f7ec67ca8686174996f92af0a4ebd875a', 'C83 native predecessor mismatch')
+    require(set(read_manifest(c83)).issubset(expected), 'C83 native files omitted')
     require(not set(MANIFESTS).intersection(expected), 'manifest self reference')
     for name, value in expected.items():
         path = ROOT / name

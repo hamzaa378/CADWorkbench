@@ -1,3 +1,4 @@
+#include "core/ManufacturingStock80.h"
 #include "core/SceneDocument.h"
 #include "machining_transaction_v170_tests.h"
 #include "core/DrawingSheet.h"
@@ -22,6 +23,9 @@
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <BRepTools.hxx>
 #include <gp_Ax2.hxx>
+#include <gp_Pln.hxx>
+#include <gp_Ax1.hxx>
+#include <gp_Trsf.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -6187,7 +6191,44 @@ void testSheetMetalFlatPattern() {
     require(!cad::buildMultiBendFlatPatternDxf(flanges,25,2,bends,nullptr,nullptr,&error),"A null multi-bend DXF buffer was accepted");
 }
 
+// C83 fixtures are generated only by the actual native folded-sheet CTest.
+void exportMegaC83(cad::SceneDocument& doc,const QString& name){
+    const auto directory=qEnvironmentVariable("CADWORKBENCH_C83_FIXTURE_DIR");if(directory.isEmpty())return;
+    QDir dir(directory);QString error;require(dir.exists(),"C83 fixture directory missing");
+    const auto path=dir.filePath(name+".cadscene");require(!QFile::exists(path),"C83 refuses fixture overwrite");
+    require(doc.saveAs(path,&error),"C83 native fixture save: "+error.toStdString());
+    cad::SceneDocument loaded;require(loaded.load(path,&error)&&loaded.parts().size()==doc.parts().size(),"C83 native fixture roundtrip: "+error.toStdString());
+    for(const auto& part:loaded.parts())require(!part.shape.IsNull()&&BRepCheck_Analyzer(part.shape).IsValid(),"C83 native fixture geometry");
+}
+void generateMegaC83Fixtures(){
+    if(qEnvironmentVariable("CADWORKBENCH_C83_FIXTURE_DIR").isEmpty())return;
+    QString error;
+    cad::SceneDocument surfaces;
+    const gp_Pln plane(gp_Pnt(0,0,0),gp_Dir(0,0,1));
+    require(surfaces.addSurfaceBody("QA seam A",BRepBuilderAPI_MakeFace(plane,0,10,0,5).Face(),&error)&&
+            surfaces.addSurfaceBody("QA seam B",BRepBuilderAPI_MakeFace(plane,0,10,5,10).Face(),&error),"C83 planar seam fixtures");
+    exportMegaC83(surfaces,"seam_pair");
+    cad::SceneDocument sheet;require(sheet.addFoldedSheetMetal({30,25,30,25},25,1,{{90,2},{-90,2},{90,2}},&error),"C83 sheet recipe");
+    exportMegaC83(sheet,"sheet_recipe");
+    cad::SceneDocument bore;require(bore.addPrimitive(cad::Primitive::Box,{30,30,10},&error),"C83 bore base");
+    const auto boreId=bore.parts().first().id;cad::HoleCommand hole;
+    require(bore.prepareHole(boreId,10,12,10,6,1,true,&hole,&error),"C83 bore prepare");
+    const auto cut=cad::SceneDocument::buildHolePreview(hole);
+    require(!cut.shape.IsNull()&&bore.commitHole(hole,cut.shape,&error)&&bore.rotate(boreId,cad::Axis::Y,90,&error),"C83 rotated bore fixture");
+    exportMegaC83(bore,"rotated_bore");
+    cad::SceneDocument comparison;require(comparison.addPrimitive(cad::Primitive::Box,{10,10,10},&error),"C83 target");
+    require(comparison.rename(comparison.parts().first().id,"QA Design Target",&error)&&comparison.addPrimitive(cad::Primitive::Box,{10,10,10},&error),"C83 stock");
+    const auto stockId=comparison.parts().last().id;require(comparison.rename(stockId,"QA Machined Stock",&error)&&comparison.translate(stockId,1,0,0,&error),"C83 comparison shift");
+    exportMegaC83(comparison,"comparison");
+    cad::SceneDocument blend;require(blend.addPrimitive(cad::Primitive::Box,{30,20,12},&error),"C83 fillet base");
+    const auto id=blend.parts().first().id;cad::ShapeFeatureNode node;node.id="qa_variable_blend";node.type="Variable-radius edge fillet";
+    require(cad::captureStableEdgeAnchor(blend.find(id)->shape,1,&node.parameters,&error),"C83 fillet witness");
+    node.parameters.insert("edge_index",1);node.parameters.insert("radius_start",.5);node.parameters.insert("radius_end",1.5);
+    require(blend.setShapeFeatureTree(id,{node},&error),"C83 fillet fixture");
+    exportMegaC83(blend,"variable_fillet");
+}
 void testFoldedSheetMetal() {
+    generateMegaC83Fixtures();
     QString error;QTemporaryDir directory;require(directory.isValid(),"Folded sheet-metal temp folder unavailable");
     const QVector<double> flanges{40.0,30.0};
     const QVector<cad::FoldedSheetBend> bends{{90.0,2.0}};
@@ -6225,6 +6266,53 @@ void testFoldedSheetMetal() {
     require(alternating.auditFoldedSheetRefoldGeometry(alternating.parts().first().id,
             &zigzagReport,&error)&&zigzagReport.contains("REFOLD,4,3,2"),
             "three-bend reversing refold did not reconcile folded geometry");
+    // C79 actual exact-arc folded and developed through-hole geometry.
+    cad::SceneDocument perforated;QString manufacturingReport;
+    const auto sourceRevision=alternating.documentRevisionSerial();
+    const auto sourceToken=alternating.parts().first().geometryToken;
+    const auto sourceId=alternating.parts().first().id;
+    require(!alternating.preparePerforatedSheet79(sourceId,{{1,1,12,6}},.33,2,3,2,&perforated,&manufacturingReport,&error)&&perforated.parts().isEmpty(),"C79 invalid hole changed destination");
+    require(alternating.preparePerforatedSheet79(sourceId,{{1,15,12,4},{2,12,12,4},{3,15,12,4}},.33,2,3,2,&perforated,&manufacturingReport,&error)&&perforated.parts().size()==2,"C79 exact perforated pair");
+    require(alternating.documentRevisionSerial()==sourceRevision&&alternating.find(sourceId)->geometryToken==sourceToken,"C79 changed source");
+    require(perforated.undo()&&perforated.parts().isEmpty()&&perforated.redo()&&perforated.parts().size()==2,"C79 atomic pair undo redo");
+    const auto c79file=directory.filePath("perforated79.cadscene");cad::SceneDocument c79load;
+    require(perforated.saveAs(c79file,&error)&&c79load.load(c79file,&error)&&c79load.parts().size()==2,"C79 pair persistence");
+    // C80 associative pair, source and occurrence identities, transactional edit.
+    const QVector<QVector<double>> rows80{{1,15,12,4},{2,12,12,4},{3,15,12,4}};
+    require(alternating.updatePerforatedSheet80(sourceId,rows80,.33,2,3,2,&manufacturingReport,&error)&&alternating.parts().size()==3,"C80 linked manufacturing pair");
+    const auto idFold80=alternating.parts()[1].id,idFlat80=alternating.parts()[2].id;
+    const auto tokenFold80=alternating.parts()[1].geometryToken,tokenFlat80=alternating.parts()[2].geometryToken;
+    const auto revision80=alternating.documentRevisionSerial();
+    double previewV83=-1,previewL83=-1;
+    require(!alternating.previewFoldedSheetMetalEdit(sourceId,{8,25,30,25},25,1,{{90,2},{-90,2},{90,2}},&previewV83,&previewL83,&error)&&previewV83==-1&&previewL83==-1&&alternating.documentRevisionSerial()==revision80,"C83 linked cut preview rejects invalid flange before confirmation");
+    require(alternating.previewFoldedSheetMetalEdit(sourceId,{35,25,30,25},25,1,{{90,2},{-90,2},{90,2}},&previewV83,&previewL83,&error)&&previewV83>0&&previewL83>0&&alternating.documentRevisionSerial()==revision80,"C83 linked cut preview read-only");
+    require(!alternating.editFoldedSheetMetal(sourceId,{8,25,30,25},25,1,{{90,2},{-90,2},{90,2}},&error)&&alternating.documentRevisionSerial()==revision80,"C80 invalid hole after source edit rollback");
+    require(alternating.editFoldedSheetMetal(sourceId,{35,25,30,25},25,1,{{90,2},{-90,2},{90,2}},&error)&&alternating.find(idFold80)->geometryToken!=tokenFold80&&alternating.find(idFlat80)->geometryToken!=tokenFlat80,"C80 source edit regenerates both linked solids");
+    require(alternating.undo()&&alternating.find(idFold80)->geometryToken==tokenFold80&&alternating.redo()&&alternating.find(idFlat80)->geometryToken!=tokenFlat80,"C80 pair source edit undo redo");
+    cad::SceneDocument c80load;const auto c80file=directory.filePath("linked-perforated80.cadscene");
+    require(alternating.saveAs(c80file,&error)&&c80load.load(c80file,&error)&&c80load.find(idFold80)&&c80load.find(idFlat80),"C80 associative persistence");
+    require(c80load.updatePerforatedSheet80(sourceId,{{1,16,12,5}},.4,2,3,2,&manufacturingReport,&error)&&c80load.find(idFold80)&&c80load.find(idFlat80),"C80 hole recipe update retains identities");
+    // C82 mixed circular and angled slots survive the same persistent transaction.
+    const auto before82=c80load.documentRevisionSerial();
+    require(!c80load.updatePerforatedSheet80(sourceId,{{1,2,12,4,12,0}},.4,2,3,2,&manufacturingReport,&error)&&c80load.documentRevisionSerial()==before82,"C82 slot edge rollback");
+    require(c80load.updatePerforatedSheet80(sourceId,{{1,16,12,4,8,30},{2,12,12,4}},.4,2,3,2,&manufacturingReport,&error)&&c80load.find(idFold80)&&c80load.find(idFlat80),"C82 actual folded/flat mixed cuts");
+    const auto slotToken82=c80load.find(idFold80)->geometryToken;
+    require(c80load.undo()&&c80load.find(idFold80)->geometryToken!=slotToken82&&c80load.redo()&&c80load.find(idFold80)->geometryToken==slotToken82,"C82 slot undo redo");
+    cad::SceneDocument c82load;const auto c82file=directory.filePath("linked-slots82.cadscene");
+    require(c80load.saveAs(c82file,&error)&&c82load.load(c82file,&error)&&c82load.find(idFold80)->geometryToken==slotToken82,"C82 slot persistence");
+    require(c82load.editFoldedSheetMetal(sourceId,{40,25,30,25},25,1,{{90,2},{-90,2},{90,2}},&error)&&c82load.find(idFold80)->geometryToken!=slotToken82,"C82 slots regenerate with flange change");
+    const std::vector<cad::neutral49::Move> cut80{{"RAPID_XY",10,10,5,100},{"FEED_Z",10,10,-2,50},{"FEED_XY",30,10,-2,100},{"RETRACT_Z",30,10,5,100}};
+    cad::SceneDocument stock80;
+    require(alternating.prepareNominalStock80(cut80,5,2,50,40,10,3,5,&stock80,&manufacturingReport,&error)&&stock80.parts().size()==1,"C80 exact stock sweep");
+    cad::BodyDiagnostics stockDiagnostics;require(stock80.diagnoseBody(stock80.parts().first().id,&stockDiagnostics,&error)&&std::abs(stockDiagnostics.volume-(20000-2*(120+9*std::numbers::pi)))<1e-4,"C80 capsule removed volume");
+    // Continue from the actual first machined stock; retain the first result unchanged.
+    const auto originalStock82=stock80.parts().first().id;const auto stockRevision82=stock80.documentRevisionSerial();
+    const std::vector<cad::neutral49::Move> cut82{{"RAPID_XY",10,25,5,100},{"FEED_Z",10,25,-2,50},{"FEED_XY",30,25,-2,100},{"RETRACT_Z",30,25,5,100}};
+    cad::SceneDocument nextStock82;
+    require(stock80.prepareCadStock82(originalStock82,cut82,5,2,3,5,&nextStock82,&manufacturingReport,&error)&&nextStock82.parts().size()==1,"C82 continue actual machined stock");
+    cad::BodyDiagnostics nextDiag82;require(nextStock82.diagnoseBody(nextStock82.parts().first().id,&nextDiag82,&error)&&std::abs(nextDiag82.volume-(20000-4*(120+9*std::numbers::pi)))<1e-4,"C82 accumulated material removal");
+    require(stock80.documentRevisionSerial()==stockRevision82,"C82 original stock unchanged");
+    cad::SceneDocument noCut82;require(!stock80.prepareCadStock82(originalStock82,cut80,5,2,3,5,&noCut82,&manufacturingReport,&error)&&noCut82.parts().isEmpty(),"C82 repeated air cut rollback");
     const double firstVolume=diagnostics.volume;
     require(doc.undo()&&doc.parts().isEmpty()&&doc.redo()&&doc.parts().size()==1,
             "Folded sheet-metal creation did not undo and redo as one scene operation");
@@ -8195,6 +8283,29 @@ void testConservativeAxialHoleTable(){
     const QString file=directory.filePath("hole-report.csv");
     require(cad::exportAxialHoleTableCsv(source,file,&error),"atomic hole CSV export");
     require(readBytes(file)==output,"exported audit differs from built CSV");
+    // C81: use actual recognized geometry to derive a nominal drilling path.
+    cad::stock80::Frame frame;require(cad::stock80::frame({0,0,0},{1,0,0},{0,0,1},&frame),"C81 stock frame");
+    cad::drill48::Input setup;setup.diameter=6;setup.peck=4;
+    cad::manufacture81::BorePlan borePlan;QString boreReport;
+    require(cad::buildCadBorePath81(source,frame,setup,&borePlan,&boreReport,&error),"C81 recognized bore path");
+    require(borePlan.selected.size()==1&&borePlan.path.moves.size()==7,"C81 recognized move count");
+    closeTo(borePlan.path.moves[0].x,10);closeTo(borePlan.path.moves[0].y,12);closeTo(borePlan.path.moves[5].z,-10);
+    setup.diameter=7;require(!cad::buildCadBorePath81(source,frame,setup,&borePlan,&boreReport,&error)&&borePlan.selected.size()==1,"C81 mismatched tool rollback");
+    // Rotate target to a horizontal drilling axis, then recover with a rotated WCS.
+    gp_Trsf rotated;rotated.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,1,0)),std::numbers::pi/2);
+    cad::Part horizontal=source;horizontal.shape=BRepBuilderAPI_Transform(source.shape,rotated,true).Shape();
+    require(cad::stock80::frame({0,0,0},{0,0,-1},{1,0,0},&frame),"C81 rotated stock frame");setup.diameter=6;
+    require(cad::buildCadBorePath81(horizontal,frame,setup,&borePlan,&boreReport,&error),"C81 rotated CAD bore path");
+    closeTo(borePlan.path.moves[0].x,10);closeTo(borePlan.path.moves[0].y,12);
+    // C81 comparison: equal-size shifted cubes produce equal nonzero missing and excess regions.
+    cad::SceneDocument comparison;require(comparison.addPrimitive(cad::Primitive::Box,{10,10,10},&error),"C81 target cube");
+    const auto tid=comparison.parts().last().id;require(comparison.addPrimitive(cad::Primitive::Box,{10,10,10},&error),"C81 stock cube");
+    const auto sid=comparison.parts().last().id;require(comparison.translate(sid,1,0,0,&error),"C81 offset stock cube");
+    cad::SceneDocument diff;QString diffReport;const auto rev=comparison.documentRevisionSerial();
+    require(comparison.prepareStockComparison81(tid,sid,&diff,&diffReport,&error)&&diff.parts().size()==2,"C81 stock differences");
+    for(const auto& p:diff.parts()){GProp_GProps props;BRepGProp::VolumeProperties(p.shape,props);closeTo(props.Mass(),100);}
+    require(comparison.documentRevisionSerial()==rev,"C81 comparison read-only");
+    require(!comparison.prepareStockComparison81(tid,sid,&diff,&diffReport,&error)&&diff.parts().size()==2,"C81 destination guard");
     // A valid exterior cylinder does not constitute a bore.
     cad::Part shaft=source;shaft.shape=BRepPrimAPI_MakeCylinder(3,10).Shape();
     cad::AxialHoleAudit exterior;

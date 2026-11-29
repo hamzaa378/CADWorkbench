@@ -1,5 +1,11 @@
 # Current verified checkpoint
 
+C83 native / HF1 UI verified: 130/130 native CTests, 53/53 scoped live UI cases and 19 fixture files. See [release record](MEGA_C83_VERIFIED_RELEASE.md). Historical C83 manifest and executable remain pinned. This publication is not a new native run.
+
+---
+
+# Current verified checkpoint
+
 Mega A+B Final HF2 — HF3 UI Verified (29 November 2026): 130/130 native CTests and 44/44 combined live UI cases. See [the current release record](MEGA_AB_VERIFIED_RELEASE.md) and [sanitized results](MEGA_AB_VERIFIED_RELEASE.json). Publication metadata is updated; native source and build scripts are unchanged. Preserve the original tested HF2 source ZIP and executable. The historical HF3 overlay only accepts the original pins.
 
 ---

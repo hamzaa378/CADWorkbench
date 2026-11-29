@@ -1,0 +1,16 @@
+{
+  "stage": "C83 consolidated native integration source candidate",
+  "predecessor_zip_sha256": "18f5b5c7353095b83c1387627ede8ff80baf323a5c45ffa87a87db2d111edeeb",
+  "portable_cpp_gcc": {"passed":126,"failed":0},
+  "python_full_before_final_localized_guard_and_merger_test": {"discovered":1329,"passed":1326,"skipped":3,"failed":0},
+  "final_focused_integration_self_tests": {"passed":7,"failed":0},
+  "static_audit": {"files_scanned":803,"problems":0},
+  "native_ctest_registration_inventory":130,
+  "new_native_fixture_scenes_planned":5,
+  "total_fixture_files_planned":19,
+  "live_ui_inventory":{"inherited":44,"new":9,"total":53},
+  "native_windows_compile":"PENDING",
+  "native_windows_ctests":"PENDING",
+  "live_windows_ui":"PENDING",
+  "formal_approval":false
+}
