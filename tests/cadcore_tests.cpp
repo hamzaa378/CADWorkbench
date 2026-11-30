@@ -1,8 +1,13 @@
 #include "core/ManufacturingStock80.h"
+#include "core/CircularPocket88.h"
+#include "core/PocketFinishing89.h"
+#include "core/PocketProfiles90.h"
 #include "core/SceneDocument.h"
 #include "machining_transaction_v170_tests.h"
 #include "core/DrawingSheet.h"
 #include "core/DrawingDimensionMeasurement.h"
+#include "core/DrawingInspection86.h"
+#include "core/DrawingDatum86.h"
 #include "core/HoleTable.h"
 #include "core/DrillingWorksheet.h"
 #include "core/DrawingEdgeAnchors.h"
@@ -2449,6 +2454,48 @@ void testSelectedEdgeDrawingDimension() {
             linkHealth.entries.first().minimumMm==linkHealth.entries.first().nominalMm,
         "Current linked dimension must report its measured nominal from the SVG engine");
     const double baselineNominal=linkHealth.entries.first().nominalMm;
+    // D86 native integration: inspect actual saved drawing measurements,
+    // reject stale or altered specifications, and never mutate the model.
+    QJsonObject inspectionWorksheet,inspectionResult;
+    const auto inspectionRevision=opened.documentRevisionSerial();
+    require(cad::inspection86::makeWorksheet(opened,witnessedId,&inspectionWorksheet,&error),
+            "D86 worksheet could not use real witnessed dimension");
+    const auto inspectionSnapshot=inspectionWorksheet.value("snapshot").toObject();
+    const auto dimensionRows=inspectionSnapshot.value("dimensions").toArray();
+    require(dimensionRows.size()==1&&std::abs(dimensionRows.first().toObject().value("nominal_mm").toDouble()-baselineNominal)<1e-9,
+            "D86 worksheet diverged from real export nominal");
+    require(!cad::inspection86::evaluateWorksheet(opened,witnessedId,inspectionWorksheet,&inspectionResult,&error),
+            "D86 accepted incomplete readings");
+    auto measurementRows=inspectionWorksheet.value("measurements").toArray();
+    auto measurement=measurementRows.first().toObject();measurement["measured_mm"]=baselineNominal;measurement["uncertainty_mm"]=0.0;
+    measurementRows[0]=measurement;inspectionWorksheet["measurements"]=measurementRows;
+    require(cad::inspection86::evaluateWorksheet(opened,witnessedId,inspectionWorksheet,&inspectionResult,&error)&&
+            inspectionResult.value("review").toInt()==1&&!inspectionResult.value("formal_approval").toBool()&&inspectionResult.value("worksheet_sha256").toString().size()==64,
+            "D86 exact zero-tolerance contact must be REVIEW");
+    auto altered=inspectionWorksheet;auto alteredSnapshot=inspectionSnapshot;alteredSnapshot["revision"]="tampered";altered["snapshot"]=alteredSnapshot;
+    require(!cad::inspection86::evaluateWorksheet(opened,witnessedId,altered,&inspectionResult,&error)&&
+            inspectionResult.value("review").toInt()==1&&opened.documentRevisionSerial()==inspectionRevision,
+            "D86 altered worksheet changed model or prior output");
+    const auto fixture90=qEnvironmentVariable("CADWORKBENCH_D90_FIXTURE_DIR");
+    if(!fixture90.isEmpty()){const auto path90=QDir(fixture90).filePath("inspection.cadscene");
+        require(!QFile::exists(path90)&&QFile::copy(witnessFile,path90),"D90 native drawing fixture export");}
+    // Capture three actual mutually perpendicular box faces. The face list
+    // below is selected by kernel normal, not an assumed traversal order.
+    QVector<cad::FaceReference> triad(3);int faceIndex86=0;
+    for(TopExp_Explorer ex(opened.find(witnessedId)->shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++faceIndex86;BRepAdaptor_Surface surface(TopoDS::Face(ex.Current()));
+        if(surface.GetType()!=GeomAbs_Plane)continue;
+        const auto normal=surface.Plane().Axis().Direction();
+        const int slot=std::abs(normal.Z())>.99?0:std::abs(normal.X())>.99?1:2;
+        if(triad[slot].partId.isEmpty())triad[slot]={witnessedId,opened.find(witnessedId)->geometryToken,faceIndex86};
+    }
+    QJsonObject datumReport;
+    require(cad::datum86::capture(opened,triad,&datumReport,&error)&&datumReport.value("intersection_residual_mm").toDouble()<1e-6,
+            "D86 actual box datum capture failed");
+    auto repeated=triad;repeated[2]=repeated[1];
+    require(!cad::datum86::capture(opened,repeated,&datumReport,&error)&&opened.documentRevisionSerial()==inspectionRevision,
+            "D86 repeated face must reject without changing source");
+
     double parsedNominal=-91.0;
     const QByteArray sampleSvg=R"(<svg xmlns="http://www.w3.org/2000/svg"><g data-drawing-annotation="selected-edge-dimension" data-annotation-id="d1" data-value-mm="12.345"/></svg>)";
     require(cad::drawing_measurement::extractSelectedEdgeNominal(sampleSvg,"d1",&parsedNominal,&error)&&
@@ -2467,6 +2514,11 @@ void testSelectedEdgeDrawingDimension() {
     require(opened.translate(witnessedId,4,0,0,&error),
             "Could not change witnessed source body revision");
     const auto current=*opened.find(witnessedId);
+    require(!cad::inspection86::evaluateWorksheet(opened,witnessedId,inspectionWorksheet,&inspectionResult,&error),
+            "D86 stale drawing worksheet was accepted after translation");
+    require(!cad::datum86::capture(opened,triad,&datumReport,&error),
+            "D86 stale datum face references were accepted after translation");
+
     require(current.geometryToken!=baseline.geometryToken,"Test body revision did not change");
     auto witnessedSettings=opened.find(witnessedId)->drawingSettings;
     require(cad::auditDrawingDimensionLinks({current},witnessedSettings,&linkHealth,&error),
@@ -6313,6 +6365,48 @@ void testFoldedSheetMetal() {
     cad::BodyDiagnostics nextDiag82;require(nextStock82.diagnoseBody(nextStock82.parts().first().id,&nextDiag82,&error)&&std::abs(nextDiag82.volume-(20000-4*(120+9*std::numbers::pi)))<1e-4,"C82 accumulated material removal");
     require(stock80.documentRevisionSerial()==stockRevision82,"C82 original stock unchanged");
     cad::SceneDocument noCut82;require(!stock80.prepareCadStock82(originalStock82,cut80,5,2,3,5,&noCut82,&manufacturingReport,&error)&&noCut82.parts().isEmpty(),"C82 repeated air cut rollback");
+    // D85 native batch: one detached stage chain, preflight all operations, no partial output.
+    const QByteArray job85spec=R"D85({"schema":"cadworkbench.native-manufacturing-job.v1","units":"mm","stock":{"width":50,"length":40,"thickness":10},"fixtures":[],"operations":[{"id":"first","safe_z":5,"max_depth":2,"radius":3,"flute_length":5,"envelope_radius":3,"envelope_height":10,"margin":0,"home_rate":1000,"moves":[["RAPID_XY",10,10,5,100],["FEED_Z",10,10,-2,50],["FEED_XY",30,10,-2,100],["RETRACT_Z",30,10,5,100]]},{"id":"second","safe_z":5,"max_depth":2,"radius":3,"flute_length":5,"envelope_radius":3,"envelope_height":10,"margin":0,"home_rate":1000,"moves":[["RAPID_XY",10,25,5,100],["FEED_Z",10,25,-2,50],["FEED_XY",30,25,-2,100],["RETRACT_Z",30,25,5,100]]}]})D85";
+    cad::SceneDocument batch85;QJsonObject receipt85;
+    require(stock80.prepareManufacturingJob85(job85spec,&batch85,&receipt85,&error)&&batch85.parts().size()==3,"D85 native batch replay");
+    require(!batch85.parts()[0].visible&&!batch85.parts()[1].visible&&batch85.parts()[2].visible,"D85 stage visibility");
+    cad::BodyDiagnostics batchDiag85;require(batch85.diagnoseBody(batch85.parts().last().id,&batchDiag85,&error)&&std::abs(batchDiag85.volume-nextDiag82.volume)<1e-4,"D85 final stock matches C82 sequential result");
+    require(receipt85.value("operations").toArray().size()==2&&receipt85.value("status").toString()=="UNISSUED"&&stock80.documentRevisionSerial()==stockRevision82,"D85 receipt and source unchanged");
+    const auto finalId85=batch85.parts().last().id;require(batch85.undo()&&batch85.parts().isEmpty()&&batch85.redo()&&batch85.parts().last().id==finalId85,"D85 atomic undo redo");
+    cad::SceneDocument reopen85;const auto file85=directory.filePath("native-job85.cadscene");require(batch85.saveAs(file85,&error)&&reopen85.load(file85,&error)&&reopen85.parts().size()==3&&reopen85.parts().last().id==finalId85&&reopen85.parts().last().description==batch85.parts().last().description,"D85 stage persistence");
+    auto root85=QJsonDocument::fromJson(job85spec).object();auto ops85=root85.value("operations").toArray();auto second85=ops85[1].toObject();second85.insert("moves",ops85[0].toObject().value("moves"));ops85[1]=second85;root85.insert("operations",ops85);
+    cad::SceneDocument rejected85;const auto priorReceipt85=receipt85;
+    require(!stock80.prepareManufacturingJob85(QJsonDocument(root85).toJson(),&rejected85,&receipt85,&error)&&rejected85.parts().isEmpty()&&receipt85==priorReceipt85,"D85 no partial batch after repeated cut");
+    root85=QJsonDocument::fromJson(job85spec).object();ops85=root85.value("operations").toArray();root85.insert("operations",QJsonArray{ops85[1].toObject()});root85.insert("stock",QJsonObject{{"body_id",originalStock82},{"geometry_token",stock80.find(originalStock82)->geometryToken}});
+    cad::SceneDocument pinned85;require(stock80.prepareManufacturingJob85(QJsonDocument(root85).toJson(),&pinned85,&receipt85,&error)&&pinned85.parts().size()==2,"D85 pinned actual stock replay");
+    root85.insert("stock",QJsonObject{{"body_id",originalStock82},{"geometry_token","stale"}});require(!stock80.prepareManufacturingJob85(QJsonDocument(root85).toJson(),&rejected85,&receipt85,&error)&&rejected85.parts().isEmpty(),"D85 stale stock rejection");
+    // D88: actual native stock replay of the generated circular pocket.
+    cad::pocket88::Result circle88;require(cad::pocket88::build({},&circle88),"D88 pocket path");
+    auto pocketRoot=QJsonDocument::fromJson(job85spec).object();auto op88=pocketRoot.value("operations").toArray().first().toObject();
+    QJsonArray circleMoves;for(const auto& m:circle88.job.operations.front().moves)circleMoves.append(QJsonArray{QString::fromStdString(m.kind),m.x,m.y,m.z,m.rate});
+    op88.insert("moves",circleMoves);op88.insert("id","circular_pocket");pocketRoot.insert("operations",QJsonArray{op88});
+    cad::SceneDocument pocketStock;QJsonObject pocketReceipt;
+    require(stock80.prepareManufacturingJob85(QJsonDocument(pocketRoot).toJson(),&pocketStock,&pocketReceipt,&error)&&pocketStock.parts().size()==2,"D88 actual pocket replay");
+    cad::BodyDiagnostics pocketDiag;require(pocketStock.diagnoseBody(pocketStock.parts().last().id,&pocketDiag,&error),"D88 pocket geometry diagnostics");
+    const double removed88=20000-pocketDiag.volume;
+    require(removed88>2*std::numbers::pi*9.9*9.9-1e-4&&removed88<=2*std::numbers::pi*100+1e-4,"D88 bounded pocket material removal");
+    // D89: rough and wall finishing are two persistent stock revisions.
+    cad::pocket89::Result finish89;require(cad::pocket89::build({},1,{},&finish89),"D89 rough finish plan");
+    QJsonArray operations89;for(const auto& op:finish89.job.operations){QJsonArray moves;for(const auto& m:op.moves)moves.append(QJsonArray{QString::fromStdString(m.kind),m.x,m.y,m.z,m.rate});
+        operations89.append(QJsonObject{{"id",QString::fromStdString(op.id)},{"safe_z",op.safe},{"max_depth",op.depth},{"radius",op.radius},{"flute_length",op.flute},{"envelope_radius",op.envelopeRadius},{"envelope_height",op.envelopeHeight},{"margin",op.margin},{"home_rate",op.homeRate},{"moves",moves}});}
+    auto job89=pocketRoot;job89.insert("operations",operations89);cad::SceneDocument stock89;QJsonObject receipt89;
+    require(stock80.prepareManufacturingJob85(QJsonDocument(job89).toJson(),&stock89,&receipt89,&error)&&stock89.parts().size()==3,"D89 rough finish geometry replay");
+    const auto rows89=receipt89.value("operations").toArray();require(rows89.size()==2&&rows89[0].toObject().value("removed_mm3").toDouble()>0&&rows89[1].toObject().value("removed_mm3").toDouble()>0,"D89 positive removal at both stages");
+    require(std::abs(receipt89.value("remaining_mm3").toDouble()-(20000-removed88))<.1,"D89 finishing reproduces nominal pocket volume");
+    job89.insert("fixtures",QJsonArray{QJsonObject{{"lo",QJsonArray{24,19,-1}},{"hi",QJsonArray{26,21,1}}}});cad::SceneDocument blocked89;const auto savedReceipt89=receipt89;
+    require(!stock80.prepareManufacturingJob85(QJsonDocument(job89).toJson(),&blocked89,&receipt89,&error)&&blocked89.parts().isEmpty()&&receipt89==savedReceipt89,"D89 fixture rejection leaves outputs untouched");
+    cad::pocket90::Input rect90;rect90.rectangular=true;cad::pocket90::Result path90;
+    require(cad::pocket90::build(rect90,{},&path90),"D90 generalized rectangular pocket plan");
+    QJsonArray ops90;for(const auto& op:path90.job.operations){QJsonArray moves;for(const auto& m:op.moves)moves.append(QJsonArray{QString::fromStdString(m.kind),m.x,m.y,m.z,m.rate});
+        ops90.append(QJsonObject{{"id",QString::fromStdString(op.id)},{"safe_z",op.safe},{"max_depth",op.depth},{"radius",op.radius},{"flute_length",op.flute},{"envelope_radius",op.envelopeRadius},{"envelope_height",op.envelopeHeight},{"margin",op.margin},{"home_rate",op.homeRate},{"moves",moves}});}
+    auto spec90=pocketRoot;spec90.insert("operations",ops90);cad::SceneDocument replay90;QJsonObject receipt90;
+    require(stock80.prepareManufacturingJob85(QJsonDocument(spec90).toJson(),&replay90,&receipt90,&error)&&replay90.parts().size()==2,"D90 actual rectangle replay");
+    require(std::abs(20000-receipt90.value("remaining_mm3").toDouble()-2*(240-(4-std::numbers::pi)*9))<1e-3,"D90 rounded-corner volume");
     const double firstVolume=diagnostics.volume;
     require(doc.undo()&&doc.parts().isEmpty()&&doc.redo()&&doc.parts().size()==1,
             "Folded sheet-metal creation did not undo and redo as one scene operation");
@@ -7783,7 +7877,50 @@ void testMotionInterferenceScan() {
             "All-pairs scan ignored its body limit or changed a prior result");
 }
 
+void testPlanarPlacement87(){
+    QString error,report;cad::SceneDocument doc;QTemporaryDir dir;
+    require(dir.isValid(),"D87 temporary project folder");
+    require(doc.addPrimitive(cad::Primitive::Box,{50,35,5},&error),"D87 base");
+    const auto base=doc.parts().last().id;
+    require(doc.makeComponent(base,"Planar base",&error),"D87 base component");
+    require(doc.addPrimitive(cad::Primitive::Box,{6,4,3},&error),"D87 slider");
+    const auto slider=doc.parts().last().id;
+    require(doc.makeComponent(slider,"Planar slider",&error)&&doc.translate(slider,5,8,5,&error),"D87 slider position");
+    require(doc.addPrimitive(cad::Primitive::Box,{6,4,3},&error),"D87 fixture");
+    const auto fixture=doc.parts().last().id;
+    require(doc.translate(fixture,25,8,5,&error)&&doc.setVisibility(fixture,false,&error),"D87 hidden fixture");
+    auto faceAt=[&](const QString& id,double z){cad::FaceReference ref;const auto* p=doc.find(id);int index=0;for(TopExp_Explorer ex(p->shape,TopAbs_FACE);ex.More();ex.Next()){
+        ++index;BRepAdaptor_Surface surface(TopoDS::Face(ex.Current()));if(surface.GetType()!=GeomAbs_Plane)continue;const auto plane=surface.Plane();
+        if(std::abs(plane.Axis().Direction().Z())>.999&&std::abs(plane.Location().Z()-z)<1e-8){ref={id,p->geometryToken,index};break;}}
+        return ref;};
+    auto a=faceAt(base,5),b=faceAt(slider,5);require(a.faceIndex>0&&b.faceIndex>0,"D87 actual coplanar faces");
+    const auto revision=doc.documentRevisionSerial();const auto oldToken=doc.find(slider)->geometryToken;const auto baseToken=doc.find(base)->geometryToken;const auto fixtureToken=doc.find(fixture)->geometryToken;
+    require(!doc.reviewPlanarPlacement87(a,b,{20,0,0,1,0,0},revision,true,&report,&error)&&doc.documentRevisionSerial()==revision&&doc.find(slider)->geometryToken==oldToken,"D87 hidden collision rollback");
+    require(!doc.reviewPlanarPlacement87(a,b,{40,0,0,1,0,0},revision,true,&report,&error)&&doc.documentRevisionSerial()==revision&&doc.find(slider)->geometryToken==oldToken,"D87 midpath fixture collision with clear endpoints");
+    require(doc.reviewPlanarPlacement87(a,b,{5,0,90,1,0,0},revision,false,&report,&error)&&doc.documentRevisionSerial()==revision&&doc.find(slider)->geometryToken==oldToken,"D87 preview is detached");
+    require(doc.reviewPlanarPlacement87(a,b,{5,0,90,1,0,0},revision,true,&report,&error),"D87 planar pose commit");
+    closeTo(doc.find(slider)->placementX,10);closeTo(doc.find(slider)->placementY,8);closeTo(doc.find(slider)->placementZ,5);closeTo(std::abs(doc.find(slider)->placementYawDegrees),90);
+    const auto newToken=doc.find(slider)->geometryToken;require(newToken!=oldToken&&doc.find(base)->geometryToken==baseToken&&doc.find(fixture)->geometryToken==fixtureToken,"D87 only slider changed");
+    require(!doc.reviewPlanarPlacement87(a,b,{5,0,0,1,0,0},revision,true,&report,&error),"D87 stale selection rejected");
+    require(doc.undo()&&doc.find(slider)->geometryToken==oldToken,"D87 atomic undo");
+    require(doc.redo()&&doc.find(slider)->geometryToken==newToken,"D87 atomic redo");
+    const auto path=dir.filePath("planar87.cadscene");require(doc.saveAs(path,&error),"D87 save");cad::SceneDocument reopened;require(reopened.load(path,&error)&&reopened.find(slider)&&reopened.find(slider)->geometryToken==newToken,"D87 reload identity");
+    closeTo(reopened.find(slider)->placementX,10);closeTo(std::abs(reopened.find(slider)->placementYawDegrees),90);
+}
+
 void testAssemblyJoints() {
+    testPlanarPlacement87();
+    const auto d90Fixture=qEnvironmentVariable("CADWORKBENCH_D90_FIXTURE_DIR");
+    if(!d90Fixture.isEmpty()){
+        cad::SceneDocument fixture;QString why;
+        require(fixture.addPrimitive(cad::Primitive::Box,{10,10,5},&why),"D90 planar fixture parent");
+        const auto fixed=fixture.parts().last().id;require(fixture.makeComponent(fixed,"QA Fixed",&why),"D90 fixed component");
+        require(fixture.addPrimitive(cad::Primitive::Box,{10,10,5},&why),"D90 planar fixture slider");
+        const auto moving=fixture.parts().last().id;require(fixture.makeComponent(moving,"QA Moving",&why)&&fixture.translate(moving,20,0,0,&why),"D90 moving component");
+        require(fixture.addPrimitive(cad::Primitive::Box,{10,10,5},&why),"D90 planar fixture obstacle");
+        const auto obstacle=fixture.parts().last().id;require(fixture.translate(obstacle,40,0,0,&why)&&fixture.setVisibility(obstacle,false,&why),"D90 hidden obstacle");
+        const auto path=QDir(d90Fixture).filePath("planar_pair.cadscene");require(!QFile::exists(path)&&fixture.saveAs(path,&why),"D90 planar fixture save");
+    }
     QString error;QTemporaryDir dir;require(dir.isValid(),"Assembly-joint temporary folder failed");
     cad::SceneDocument rigid;
     require(rigid.addPrimitive(cad::Primitive::Box,{10,10,10},&error),"Could not create rigid-joint source component");

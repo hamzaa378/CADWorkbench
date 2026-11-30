@@ -1,0 +1,20 @@
+PASS manufacturing_stock80_portable_tests.cpp
+734 assertions passed
+PASS d89_engineering_portable_tests.cpp
+5346 assertions passed
+PASS geometry_witness74_portable_tests.cpp
+PASS 10002 assertions
+PASS manufacturing_job85_portable_tests.cpp
+618 assertions passed
+PASS d88_engineering_portable_tests.cpp
+4638 assertions passed
+PASS manufacturing_review78_portable_tests.cpp
+25023 assertions passed
+PASS planar_placement87_portable_tests.cpp
+6134 assertions passed
+PASS multi_loop_history70_portable_tests.cpp
+10020 circular-reference and solid-overlap assertions passed
+PASS: 8 portable C++ regression executables
+PASS d89_engineering_portable_tests.cpp
+5346 assertions passed
+PASS: 1 portable C++ regression executables

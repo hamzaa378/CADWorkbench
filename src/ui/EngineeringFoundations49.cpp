@@ -11,6 +11,9 @@
 #include "core/ConfigurationSweep49.h"
 #include "core/NeutralMachining49.h"
 #include "core/NeutralPocket50.h"
+#include "core/CircularPocket88.h"
+#include "core/PocketFinishing89.h"
+#include "core/PocketProfiles90.h"
 #include "core/NeutralContour52.h"
 #include "core/EngineeringReuse52.h"
 #include <QDialog>
@@ -317,4 +320,75 @@ void MainWindow::reviewPlaneRegions81(){
     auto* buttons=new QDialogButtonBox(QDialogButtonBox::Cancel,&d);auto* take=buttons->addButton("Create selected region...",QDialogButtonBox::AcceptRole);layout->addWidget(buttons);connect(take,&QPushButton::clicked,&d,&QDialog::accept);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);if(d.exec()!=QDialog::Accepted)return;
     const auto name=QInputDialog::getText(this,"Connected trimmed surface","Independent surface name",QLineEdit::Normal,"Trimmed Surface Region",&ok);if(!ok)return;
     if(serial!=document_.documentRevisionSerial()||!document_.addSurfaceBody(name,regions.at(static_cast<size_t>(choice->currentIndex())),&error)){reportError("Connected trim","No region committed. "+error);return;}refresh(true);
+}
+
+#include <QDir>
+#include <QTemporaryDir>
+#include <QCryptographicHash>
+#include <QRegularExpression>
+#include <memory>
+void MainWindow::reviewManufacturingJob85(){
+    const auto serial=document_.documentRevisionSerial();const auto ids=selectedIds();
+    QDialog d(this);d.setObjectName("D85JobDialog");d.setWindowTitle("Manufacturing job — ordered stock replay");d.resize(1000,780);
+    auto* layout=new QVBoxLayout(&d);note49("UNISSUED nominal machining only. Edit or load the self-contained JSON job (up to 16 operations). Each operation starts and returns to the common safe home. All declared fixture envelopes are screened; an empty fixture list does not establish clearance. A selected CAD stock can be explicitly pinned. Source geometry remains unchanged. No machine or controller approval.",d,layout);
+    auto* editor=new QPlainTextEdit(&d);editor->setObjectName("D85JobEditor");editor->setLineWrapMode(QPlainTextEdit::NoWrap);layout->addWidget(editor,3);
+    editor->setPlainText(QString::fromUtf8(R"D85JSON({"schema":"cadworkbench.native-manufacturing-job.v1","units":"mm","stock":{"width":50,"length":40,"thickness":10},"fixtures":[],"operations":[
+{"id":"first_slot","safe_z":5,"max_depth":2,"radius":3,"flute_length":5,"envelope_radius":3,"envelope_height":10,"margin":1,"home_rate":1000,"moves":[["RAPID_XY",10,10,5,100],["FEED_Z",10,10,-2,50],["FEED_XY",30,10,-2,100],["RETRACT_Z",30,10,5,100]]},
+{"id":"second_slot","safe_z":5,"max_depth":2,"radius":3,"flute_length":5,"envelope_radius":3,"envelope_height":10,"margin":1,"home_rate":1000,"moves":[["RAPID_XY",10,25,5,100],["FEED_Z",10,25,-2,50],["FEED_XY",30,25,-2,100],["RETRACT_Z",30,25,5,100]]}]})D85JSON"));
+    auto* report=report49(d,layout);report->setObjectName("D85JobReport");auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&d);
+    auto* load=buttons->addButton("Load job JSON...",QDialogButtonBox::ActionRole);auto* pocket=buttons->addButton("Create pocket job...",QDialogButtonBox::ActionRole);pocket->setObjectName("D90PocketJob");auto* bind=buttons->addButton("Pin selected CAD stock",QDialogButtonBox::ActionRole);auto* run=buttons->addButton("Review and replay",QDialogButtonBox::ActionRole);auto* save=buttons->addButton("Save reviewed job bundle...",QDialogButtonBox::ActionRole);save->setEnabled(false);bind->setEnabled(ids.size()==1);layout->addWidget(buttons);
+    std::unique_ptr<cad::SceneDocument> preview;QJsonObject receipt;QByteArray checked;
+    auto invalidate=[&]{preview.reset();receipt=QJsonObject{};checked.clear();save->setEnabled(false);report->clear();};
+    connect(editor,&QPlainTextEdit::textChanged,&d,invalidate);connect(buttons,&QDialogButtonBox::rejected,&d,&QDialog::reject);
+    connect(load,&QPushButton::clicked,&d,[&]{const auto path=QFileDialog::getOpenFileName(&d,"Open native job definition",QString(),"Job JSON (*.json)");if(path.isEmpty())return;QFile file(path);if(!file.open(QIODevice::ReadOnly)||file.size()>1024*1024){report->setPlainText("Cannot read bounded job JSON.");return;}const auto data=file.read(1024*1024+1);if(data.size()>1024*1024){report->setPlainText("Job JSON exceeds limit.");return;}editor->setPlainText(QString::fromUtf8(data));});
+    connect(pocket,&QPushButton::clicked,&d,[&]{
+        QDialog formDialog(&d);formDialog.setObjectName("D90PocketDialog");formDialog.setWindowTitle("Prepare nominal pocket job");
+        auto* outer=new QVBoxLayout(&formDialog);note49("Creates a circular or tool-rounded rectangular pocket in rectangular stock. Separate radial wall finishing is supported for circles only. Existing fixture boxes are retained only for an identical rectangular stock setup. A pinned CAD stock must be explicitly unbound first. Inscribed chords approximate circular paths. Full-depth wall finishing assumes an appropriate centre-cutting tool; no machine approval.",formDialog,outer);
+        auto* scroll=new QScrollArea(&formDialog);scroll->setWidgetResizable(true);auto* panel=new QWidget(scroll);auto* form=new QFormLayout(panel);scroll->setWidget(panel);outer->addWidget(scroll);cad::pocket90::Input profile;auto& f=profile.common;auto& finishAllowance=profile.allowance;
+        auto* shape=new QComboBox(panel);shape->setObjectName("D90PocketProfile");shape->setAccessibleName("Pocket profile");shape->addItems({"Circular","Tool-rounded rectangular"});form->addRow("Pocket profile",shape);
+        struct Field{QString label;double* value;};
+        const QVector<Field> fields={{"Stock X",&f.width},{"Stock Y",&f.length},{"Stock thickness",&f.thickness},{"Pocket centre X",&f.cx},{"Pocket centre Y",&f.cy},{"Pocket radius (circular)",&f.pocketRadius},{"Pocket half X (rectangular)",&profile.halfX},{"Pocket half Y (rectangular)",&profile.halfY},{"Tool radius",&f.radius},{"Depth",&f.depth},{"Step down",&f.stepDown},{"Step over",&f.stepOver},{"Chord tolerance",&f.chordTolerance},{"Safe Z",&f.safe},{"Flute length",&f.flute},{"Envelope radius",&f.envelopeRadius},{"Envelope height",&f.envelopeHeight},{"Fixture margin",&f.margin},{"Feed mm/min",&f.feed},{"Plunge mm/min",&f.plunge},{"Rapid mm/min",&f.rapid},{"Radial finishing allowance (0 = single operation)",&finishAllowance}};
+        for(const auto& field:fields){auto* spin=new QDoubleSpinBox(panel);spin->setDecimals(4);spin->setRange(0,100000);spin->setValue(*field.value);spin->setAccessibleName(field.label);spin->setKeyboardTracking(false);form->addRow(field.label,spin);connect(spin,&QDoubleSpinBox::valueChanged,&formDialog,[value=field.value](double x){*value=x;});
+            const bool circleOnly=field.value==&f.pocketRadius||field.value==&f.chordTolerance||field.value==&finishAllowance;
+            const bool rectangleOnly=field.value==&profile.halfX||field.value==&profile.halfY;
+            if(circleOnly||rectangleOnly){spin->setEnabled(circleOnly);connect(shape,qOverload<int>(&QComboBox::currentIndexChanged),spin,[spin,circleOnly](int index){spin->setEnabled(circleOnly?index==0:index==1);});}}
+        auto* controls=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel,&formDialog);outer->addWidget(controls);connect(controls,&QDialogButtonBox::accepted,&formDialog,&QDialog::accept);connect(controls,&QDialogButtonBox::rejected,&formDialog,&QDialog::reject);
+        // Scroll the long parameter form on small desktops.
+        formDialog.resize(560,700);
+        if(formDialog.exec()!=QDialog::Accepted)return;
+        profile.rectangular=shape->currentIndex()==1;if(profile.rectangular)profile.allowance=0;
+        const auto priorDoc=QJsonDocument::fromJson(editor->toPlainText().toUtf8());
+        const auto prior=priorDoc.object();const auto priorStock=prior.value("stock").toObject();
+        if(!priorDoc.isObject()||prior.value("schema").toString()!="cadworkbench.native-manufacturing-job.v1"||prior.value("units").toString()!="mm"||!prior.value("fixtures").isArray()||priorStock.size()!=3||!priorStock.value("width").isDouble()||!priorStock.value("length").isDouble()||!priorStock.value("thickness").isDouble()){
+            report->setPlainText("Require a valid rectangular-stock job editor; explicitly unbind any pinned stock first. Existing job preserved.");return;
+        }
+        const auto fixtures=prior.value("fixtures").toArray();std::vector<cad::review78::Box> boxes;
+        if(fixtures.size()>64||(!fixtures.isEmpty()&&(priorStock.value("width").toDouble()!=f.width||priorStock.value("length").toDouble()!=f.length||priorStock.value("thickness").toDouble()!=f.thickness))){report->setPlainText("Existing fixture coordinates require the same rectangular stock dimensions. Review the fixture setup first.");return;}
+        for(const auto value:fixtures){const auto box=value.toObject();const auto lo=box.value("lo").toArray(),hi=box.value("hi").toArray();cad::review78::Box bounds;
+            if(!value.isObject()||box.size()!=2||lo.size()!=3||hi.size()!=3){report->setPlainText("Invalid existing fixture; editor preserved.");return;}
+            for(int i=0;i<3;++i){if(!lo[i].isDouble()||!hi[i].isDouble()){report->setPlainText("Invalid existing fixture coordinates; editor preserved.");return;}bounds.lo[i]=lo[i].toDouble();bounds.hi[i]=hi[i].toDouble();}boxes.push_back(bounds);
+        }
+        cad::pocket90::Result plan;std::string why;
+        if(!cad::pocket90::build(profile,boxes,&plan,&why)){report->setPlainText(QString::fromStdString(why));return;}
+        const auto& job=plan.job;const auto& prepared=plan.stages;
+        const QString details=profile.rectangular?QString("Tool-rounded rectangular pocket: %1 raster rows, %2 layers; internal corner radius %3 mm.").arg(plan.rows).arg(plan.layers).arg(f.radius):QString("Circular pocket; requested wall chord tolerance %1 mm; radial finishing allowance %2 mm.").arg(f.chordTolerance).arg(finishAllowance);
+        QJsonArray operations;size_t totalMoves=0;for(const auto& op:job.operations){QJsonArray moves;for(const auto& m:op.moves)moves.append(QJsonArray{QString::fromStdString(m.kind),m.x,m.y,m.z,m.rate});
+            operations.append(QJsonObject{{"id",QString::fromStdString(op.id)},{"safe_z",op.safe},{"max_depth",op.depth},{"radius",op.radius},{"flute_length",op.flute},{"envelope_radius",op.envelopeRadius},{"envelope_height",op.envelopeHeight},{"margin",op.margin},{"home_rate",op.homeRate},{"moves",moves}});}
+        for(const auto& stage:prepared)totalMoves+=stage.travel.moves.size();
+        const QJsonObject spec{{"schema","cadworkbench.native-manufacturing-job.v1"},{"units","mm"},{"stock",QJsonObject{{"width",f.width},{"length",f.length},{"thickness",f.thickness}}},{"fixtures",fixtures},{"operations",operations}};
+        if(QMessageBox::question(&d,"Replace job editor?",details+QString("\n%1 operations, %2 moves including home; %3 existing fixture boxes retained and screened. Replace current operations? Actual stock replay still required.").arg(operations.size()).arg(static_cast<qulonglong>(totalMoves)).arg(fixtures.size()),QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes)return;
+        editor->setPlainText(QString::fromUtf8(QJsonDocument(spec).toJson()));report->setPlainText("Pocket job prepared. Declared fixtures preserved; review and replay actual stock geometry.");
+    });
+    connect(bind,&QPushButton::clicked,&d,[&]{if(ids.size()!=1||serial!=document_.documentRevisionSerial())return;const auto* part=document_.find(ids.first());if(!part||part->isSurfaceBody||part->shape.IsNull()){report->setPlainText("Select one valid stock solid before opening the job.");return;}const auto doc=QJsonDocument::fromJson(editor->toPlainText().toUtf8());if(!doc.isObject()){report->setPlainText("Correct the job JSON first.");return;}auto root=doc.object();root.insert("stock",QJsonObject{{"body_id",part->id},{"geometry_token",part->geometryToken}});editor->setPlainText(QString::fromUtf8(QJsonDocument(root).toJson()));});
+    connect(run,&QPushButton::clicked,&d,[&]{invalidate();if(serial!=document_.documentRevisionSerial()){report->setPlainText("Document changed; reopen job review.");return;}auto candidate=std::make_unique<cad::SceneDocument>();const auto spec=editor->toPlainText().toUtf8();QString error;QJsonObject r;if(!document_.prepareManufacturingJob85(spec,candidate.get(),&r,&error)){report->setPlainText(error.isEmpty()?QStringLiteral("Job replay failed; no output created."):error);return;}checked=spec;receipt=r;preview=std::move(candidate);report->setPlainText(QString::fromUtf8(QJsonDocument(receipt).toJson()));save->setEnabled(true);});
+    connect(save,&QPushButton::clicked,&d,[&]{if(!preview||checked!=editor->toPlainText().toUtf8()||serial!=document_.documentRevisionSerial()){invalidate();return;}const auto parent=QFileDialog::getExistingDirectory(&d,"Choose parent directory for new job bundle");if(parent.isEmpty())return;bool ok=false;const auto name=QInputDialog::getText(&d,"New job bundle","New folder name (letters, numbers, underscores or hyphens)",QLineEdit::Normal,"D85_job_review",&ok);if(!ok)return;
+        if(!QRegularExpression(QStringLiteral("^[A-Za-z0-9_-]{1,48}$")).match(name).hasMatch()){reportError("Job export","Invalid folder name.");return;}
+        const auto target=QDir(parent).filePath(name);if(QFileInfo::exists(target)||QFileInfo(target).isSymLink()||serial!=document_.documentRevisionSerial()){reportError("Job export","Choose a new destination; source preserved.");return;}
+        QTemporaryDir temporary(QDir(parent).filePath(".d85-job-XXXXXX"));QString error;if(!temporary.isValid()){reportError("Job export","Cannot stage the job bundle.");return;}
+        const auto scene=QDir(temporary.path()).filePath("stock_stages.cadscene");if(!preview->saveAs(scene,&error)){reportError("Job export",error);return;}
+        QFile sceneFile(scene);QCryptographicHash hash(QCryptographicHash::Sha256);if(!sceneFile.open(QIODevice::ReadOnly)||!hash.addData(&sceneFile)){reportError("Job export","Cannot hash stock scene.");return;}sceneFile.close();auto r=receipt;r.insert("scene_sha256",QString::fromLatin1(hash.result().toHex()));
+        const auto jobPath=QDir(temporary.path()).filePath("job.json"),receiptPath=QDir(temporary.path()).filePath("receipt.json");
+        if(!write49(jobPath,document_.path(),checked)||!write49(receiptPath,document_.path(),QJsonDocument(r).toJson())||QFileInfo::exists(target)||QFileInfo(target).isSymLink()||!QDir().rename(temporary.path(),target)){reportError("Job export","Cannot publish new job bundle; source preserved. Replay again if needed.");return;}
+        temporary.setAutoRemove(false);save->setEnabled(false);preview.reset();report->appendPlainText("Saved: "+target+"\nOpen stock_stages.cadscene. Earlier overlapping stock stages are hidden by default. Job JSON can be loaded and replayed separately.");
+    });d.exec();
 }

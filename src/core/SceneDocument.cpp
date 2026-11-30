@@ -1,3 +1,4 @@
+#include "PlanarPlacement87.h"
 #include "FoldedManufacture79.h"
 #include "SceneDocument.h"
 #include "MotionProject64.h"
@@ -3631,6 +3632,97 @@ bool rigidAnchorValid74(const Part& child,const Part* parent){
     return parent&&child.assemblyJointType=="Rigid"&&shapeHasPlane74(parent->shape,w)&&shapeHasPlane74(child.shape,w);
 }
 }
+bool SceneDocument::reviewPlanarPlacement87(const FaceReference& parentRef,const FaceReference& childRef,const QVector<double>& inputs,quint64 revision,bool commit,QString* report,QString* error){
+    const auto fail=[&](const QString& why){setError(error,why);return false;};
+    if(!report||inputs.size()!=6||revision!=documentRevisionSerial()||parentRef.partId==childRef.partId||hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork()||hasMotionLinks64())return fail("Invalid or stale planar placement review.");
+    const auto* parent=find(parentRef.partId);const auto* child=find(childRef.partId);
+    if(!parent||!child||parentRef.geometryToken.isEmpty()||childRef.geometryToken.isEmpty()||parent->geometryToken!=parentRef.geometryToken||child->geometryToken!=childRef.geometryToken||parent->componentDefinitionId.isEmpty()||child->componentDefinitionId.isEmpty())return fail("Select two current solid component faces, fixed parent first.");
+    // This first placement workflow deliberately excludes all scene dependencies
+    // that would require coordinated history, mate or pattern regeneration.
+    if(parts_.size()<2||parts_.size()>12)return fail("Planar placement requires an isolated scene of 2–12 solid bodies.");
+    for(const auto& p:parts_){
+        if(p.isSurfaceBody||!p.assemblyJointType.isEmpty()||!p.assemblyJointParentBodyId.isEmpty()||!p.componentPattern71.isEmpty()||!p.subassemblyPattern74.isEmpty()||!p.externalComponent62.isEmpty()||!p.industrialStageRecipe36.isEmpty()||!p.cartesianMachineRecipe37.isEmpty()||!p.industrialRobotRecipe38.isEmpty()||!p.bridgeGantryRecipe40.isEmpty()||!p.frameMemberRecipe41.isEmpty()||p.hasFoldedSheetMetalDefinition||!p.linkedFoldedFlatSourceId.isEmpty()||!p.perforatedSheet80.isEmpty()||p.hasShapeFeatureTree||p.hasInterleavedHistory||p.hasParametricDefinition||p.hasConstrainedPolygonDefinition||p.hasLinkedBoolean||p.hasLinkedSketchExtrusion||p.hasInPlaceSketchFeature||p.hasInPlaceSketchFollowUp||!p.extraInPlaceSketchStages.isEmpty()||!p.profileFeature61.isEmpty()||p.hasDrawingSettings)return fail("Use an isolated free-component scene without saved joints, generated assemblies, linked features or drawings.");
+    }
+    try{
+        witness74::Plane a,b;if(!planeFace74(parent->shape,parentRef.faceIndex,&a)||!planeFace74(child->shape,childRef.faceIndex,&b))return fail("Both selected faces must be planar.");
+        planar87::Result pose;std::string why;
+        if(!planar87::build(a,b,{child->placementX,child->placementY,child->placementZ},{inputs[3],inputs[4],inputs[5]},inputs[0],inputs[1],inputs[2],&pose,&why))return fail(QString::fromStdString(why));
+        planar87::Schedule schedule;if(!planar87::schedule(inputs[0],inputs[1],inputs[2],&schedule,&why))return fail(QString::fromStdString(why));
+        const auto& r=pose.rotation;const auto& t=pose.translation;
+        const bool changed=schedule.intervals>0;
+        SceneDocument staged;staged.parts_=parts_;
+        auto at=std::find_if(staged.parts_.begin(),staged.parts_.end(),[&](const Part& p){return p.id==childRef.partId;});
+        if(at==staged.parts_.end())return fail("Moving occurrence disappeared.");
+        if(changed){
+            gp_Trsf delta;delta.SetValues(r[0],r[1],r[2],t.x,r[3],r[4],r[5],t.y,r[6],r[7],r[8],t.z);
+            const gp_Trsf next=delta.Multiplied(freeOccurrencePlacement(*at));
+            const auto position=next.TranslationPart();
+            std::array<double,9> rotation{};for(int row=0;row<3;++row)for(int col=0;col<3;++col)rotation[row*3+col]=next.Value(row+1,col+1);
+            joint_frame::Euler angles;
+            if(!finiteOffset(position.X())||!finiteOffset(position.Y())||!finiteOffset(position.Z())||!joint_frame::toEuler(rotation,&angles))return fail("Resulting occurrence pose is outside the supported placement representation.");
+            const auto moved=BRepBuilderAPI_Transform(at->shape,delta,true).Shape();if(!validShape(moved,error))return false;
+            witness74::Plane after;if(!planeFace74(moved,childRef.faceIndex,&after)||!witness74::coplanar(a,after))return fail("Transformed face did not retain its selected planar witness.");
+            at->shape=moved;at->placementX=position.X();at->placementY=position.Y();at->placementZ=position.Z();
+            const double deg=180.0/std::numbers::pi;at->placementYawDegrees=angles.yaw*deg;at->placementPitchDegrees=angles.pitch*deg;at->placementRollDegrees=angles.roll*deg;
+            const auto replay=freeOccurrencePlacement(*at);
+            for(int row=1;row<=3;++row)for(int col=1;col<=4;++col)if(std::abs(replay.Value(row,col)-next.Value(row,col))>1e-5)return fail("Persistent occurrence pose cannot reproduce the proposed transform.");
+            at->geometryToken=generatedId();
+        }
+        // Sample an explicit combined linear U/V and shortest-angle planar
+        // path. This is discrete screening, never an unsampled-interval proof.
+        const double pathAngle=schedule.shortestAngleDegrees;
+        const int intervals=schedule.intervals;
+        QVector<QPair<QString,Bnd_Box>> obstacles;
+        QSet<QString> envelopeSeparated;
+        for(const auto& p:parts_)if(p.id!=childRef.partId){Bnd_Box bounds;BRepBndLib::Add(p.shape,bounds,false);if(bounds.IsVoid()||bounds.IsOpen())return fail("Cannot bound stationary solid: "+p.name);obstacles.append({p.id,bounds});if(p.id!=parentRef.partId)envelopeSeparated.insert(p.id);}
+        Bnd_Box initialBounds;BRepBndLib::Add(child->shape,initialBounds,false);
+        if(initialBounds.IsVoid()||initialBounds.IsOpen())return fail("Cannot bound initial moving solid.");
+        double lx,ly,lz,hx,hy,hz;initialBounds.Get(lx,ly,lz,hx,hy,hz);
+        const double sweepBound=intervals?planar87::intervalTravelBound({lx,ly,lz},{hx,hy,hz},pose.pivot,inputs[0],inputs[1],pathAngle,intervals)/2+1e-6:0;
+        if(!std::isfinite(sweepBound))return fail("Cannot establish finite planar sweep envelope.");
+        if(!intervals)envelopeSeparated.clear();
+        // End pose is checked below. Check start and intermediate geometries
+        // without changing source or staging placement metadata on each sample.
+        for(int step=0;step<intervals;++step){
+            const double fraction=double(step)/intervals;planar87::Result sample;
+            if(!planar87::build(a,b,{child->placementX,child->placementY,child->placementZ},{inputs[3],inputs[4],inputs[5]},inputs[0]*fraction,inputs[1]*fraction,pathAngle*fraction,&sample,&why))return fail(QString::fromStdString(why));
+            const auto& sr=sample.rotation;const auto& st=sample.translation;gp_Trsf transform;transform.SetValues(sr[0],sr[1],sr[2],st.x,sr[3],sr[4],sr[5],st.y,sr[6],sr[7],sr[8],st.z);
+            SceneDocument frame;frame.parts_=parts_;
+            auto moving=std::find_if(frame.parts_.begin(),frame.parts_.end(),[&](const Part& p){return p.id==childRef.partId;});
+            if(moving==frame.parts_.end())return fail("Missing moving occurrence in motion sample.");
+            if(step!=0)moving->shape=BRepBuilderAPI_Transform(child->shape,transform,true).Shape();
+            if(!validShape(moving->shape,error))return false;
+            Bnd_Box movingBounds;BRepBndLib::Add(moving->shape,movingBounds,false);if(movingBounds.IsVoid()||movingBounds.IsOpen())return fail("Cannot bound moving solid.");
+            // Every time is within half an interval of a sampled endpoint.
+            // Require all expanded sample boxes (including the final one below)
+            // to be disjoint; touching remains unresolved.
+            Bnd_Box swept=movingBounds;swept.Enlarge(swept.GetGap()+sweepBound);
+            for(const auto& obstacle:obstacles)if(!swept.IsOut(obstacle.second))envelopeSeparated.remove(obstacle.first);
+            for(const auto& obstacle:obstacles){if(movingBounds.IsOut(obstacle.second))continue;InterferenceResult overlap;
+                if(!frame.measureInterference(childRef.partId,obstacle.first,&overlap,error))return false;
+                if(!std::isfinite(overlap.volume)||overlap.volume>1e-7)return fail(QString("Planar motion rejected at %1%: nominal interference with %2.").arg(fraction*100,0,'f',1).arg(frame.find(obstacle.first)->name));
+            }
+        }
+        if(intervals){Bnd_Box endBounds;BRepBndLib::Add(at->shape,endBounds,false);
+            if(endBounds.IsVoid()||endBounds.IsOpen())return fail("Cannot bound final moving solid.");
+            endBounds.Enlarge(endBounds.GetGap()+sweepBound);
+            for(const auto& obstacle:obstacles)if(!endBounds.IsOut(obstacle.second))envelopeSeparated.remove(obstacle.first);
+        }
+        // Include hidden fixtures. Do not reject unrelated stationary overlaps;
+        // all exact pairs involving the moving occurrence must be noninterfering.
+        int checked=0,contacts=0;for(const auto& fixed:staged.parts_)if(fixed.id!=childRef.partId){
+            QVector<AssemblyFitPair> pairs;if(!inspectAssemblyFit(staged,{childRef.partId,fixed.id},0,&pairs,error)||pairs.size()!=1)return fail("Unable to evaluate final fit for "+fixed.name);
+            ++checked;if(pairs.first().status==fit::Status::Interference)return fail("Planar placement rejected: nominal interference with "+fixed.name);
+            if(pairs.first().status==fit::Status::Contact)++contacts;
+        }
+        const auto vec=[](planar87::Vec p){return QString("(%1, %2, %3)").arg(p.x,0,'g',10).arg(p.y,0,'g',10).arg(p.z,0,'g',10);};
+        const QString result=QString("Fixed parent: %1; moving occurrence: %2\nU: %3; V: %4; analytic normal: %5\nPivot: %6 mm\nRelative U/V displacement: %7 / %8 mm; rotation: %9 degrees\nFinal pose checked against %10 solids (including hidden); %11 nominal contacts, no detected solid interference.\nMotion samples: %12, using shortest signed rotation. No sampled solid interference.\nNon-parent fixtures separated by conservative interval envelopes: %13 of %14. Other pairs remain sampled only.\nThis is a sampled placement, not a persistent planar joint, finite-face contact constraint or full continuous collision proof.")
+            .arg(parent->name,child->name,vec(pose.u),vec(pose.v),vec(pose.n),vec(pose.pivot)).arg(inputs[0]).arg(inputs[1]).arg(pathAngle).arg(checked).arg(contacts).arg(intervals+1).arg(envelopeSeparated.size()).arg(obstacles.size()-1);
+        if(commit&&changed){checkpoint();parts_=std::move(staged.parts_);}
+        *report=result;if(error)error->clear();return true;
+    }catch(const Standard_Failure& e){return fail(QString::fromUtf8(e.what()));}catch(const std::exception& e){return fail(QString::fromUtf8(e.what()));}
+}
+
 bool SceneDocument::bindRigidPlaneJoint74(const FaceReference& parentRef,const FaceReference& childRef,quint64 revision,QString* error){
     auto fail=[&](const QString& reason){setError(error,reason);return false;};
     if(revision!=documentRevisionSerial()||parentRef.partId==childRef.partId||hasLiveRigidMateNetwork()||hasLiveArticulatedNetwork())return fail("Select two current planar faces in a tree-jointed scene.");

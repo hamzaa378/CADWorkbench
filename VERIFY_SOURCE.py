@@ -184,6 +184,24 @@ def main():
     c83 = ROOT / 'docs/c83_native_verified_baseline/SHA256SUMS.txt'
     require(sha(c83) == '498d59117269360a8b4fb7333724d01f7ec67ca8686174996f92af0a4ebd875a', 'C83 native predecessor mismatch')
     require(set(read_manifest(c83)).issubset(expected), 'C83 native files omitted')
+    d84_base = ROOT / 'docs/mega_d_pass1_baseline/SHA256SUMS.txt'
+    require(sha(d84_base) == '637483ccc22ceaea06cc0fe7b5c76c6c166167382bf37dfb3383d294c85a8007', 'D84 verified publication predecessor mismatch')
+    require(set(read_manifest(d84_base)).issubset(expected), 'D84 publication predecessor files omitted')
+    d86_base = ROOT / 'docs/mega_d_pass3_baseline/SHA256SUMS.txt'
+    require(sha(d86_base) == '9ec4805ffb74ad311c91c2f435406fd5bd270874ce20aee3325353ffeb146769', 'D86 predecessor mismatch')
+    require(set(read_manifest(d86_base)).issubset(expected), 'D86 files omitted')
+    d87 = ROOT / 'docs/mega_d_pass4_baseline/SHA256SUMS.txt'
+    require(sha(d87) == 'c56fcd54898db61f63548305891f6365b8fb02938e07cf4ee715ae1b375e35f7', 'D87 predecessor mismatch')
+    require(set(read_manifest(d87)).issubset(expected), 'D87 files omitted')
+    d88 = ROOT / 'docs/mega_d_pass5_baseline/SHA256SUMS.txt'
+    require(sha(d88) == '6fbe223f6d016078b7f627ae2ad82866e5d7278874a6aa6d362085095f4202de', 'D88 predecessor mismatch')
+    require(set(read_manifest(d88)).issubset(expected), 'D88 files omitted')
+    d89 = ROOT / 'docs/mega_d_pass6_baseline/SHA256SUMS.txt'
+    require(sha(d89) == 'b2757b20ef1e6bcaf4aa052542eb816a3c9c22f224d884ec5e81d839c6974b66', 'D89 predecessor mismatch')
+    require(set(read_manifest(d89)).issubset(expected), 'D89 files omitted')
+    d90 = ROOT / 'docs/d90_native_verified_baseline/SHA256SUMS.txt'
+    require(sha(d90) == '1228d8ba2e2cc50974c52a82cc8d5e751d78cd9e410986a36984134cebfd5b22', 'D90 native predecessor mismatch')
+    require(set(read_manifest(d90)).issubset(expected), 'D90 native files omitted')
     require(not set(MANIFESTS).intersection(expected), 'manifest self reference')
     for name, value in expected.items():
         path = ROOT / name

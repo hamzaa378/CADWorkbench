@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#include <set>
 namespace cad::exact68 {
 using Point=std::array<double,3>;
 struct Segment {Point start,end;};
@@ -19,9 +20,9 @@ inline bool valid(const Segment& s){
 // choose by proximity, or resolve reversed geometry by modifying the recipe.
 inline bool uniqueDirectedMatch(const Segment& prior,const std::vector<Candidate>& candidates,int* index){
     if(!index||!valid(prior)||candidates.size()>256)return false;
-    constexpr double tolerance=1e-7;int match=0;
+    constexpr double tolerance=1e-7;int match=0;std::set<int> indices;
     for(const auto& candidate:candidates){
-        if(candidate.index<1||!valid(candidate.segment))return false;
+        if(candidate.index<1||!indices.insert(candidate.index).second||!valid(candidate.segment))return false;
         if(distance(prior.start,candidate.segment.start)<=tolerance&&distance(prior.end,candidate.segment.end)<=tolerance){
             if(match)return false;match=candidate.index;
         }
@@ -46,13 +47,18 @@ inline bool validArc(const CircularArc& a){
         const double dot=(p[0]-a.center[0])*a.normal[0]+(p[1]-a.center[1])*a.normal[1]+(p[2]-a.center[2])*a.normal[2];
         if(std::abs(distance(p,a.center)-a.radius)>1e-6||std::abs(dot)>1e-6)return false;
     }
-    return true;
+    // Verify directed angular witnesses, not merely circle membership.
+    const Point v{a.start[0]-a.center[0],a.start[1]-a.center[1],a.start[2]-a.center[2]};
+    const Point tangent{a.normal[1]*v[2]-a.normal[2]*v[1],a.normal[2]*v[0]-a.normal[0]*v[2],a.normal[0]*v[1]-a.normal[1]*v[0]};
+    auto expected=[&](double theta){Point p{};for(int i=0;i<3;++i)p[i]=a.center[i]+v[i]*std::cos(theta)+tangent[i]*std::sin(theta);return p;};
+    const double tol=3e-6+1e-12*a.radius;
+    return distance(expected(a.span/2),a.mid)<=tol&&distance(expected(a.span),a.end)<=tol;
 }
 inline bool uniqueArcMatch(const CircularArc& prior,const std::vector<ArcCandidate>& candidates,int* index){
     if(!index||!validArc(prior)||candidates.size()>256)return false;
-    int match=0;
+    int match=0;std::set<int> indices;
     for(const auto& c:candidates){
-        if(c.index<1||!validArc(c.arc))return false;
+        if(c.index<1||!indices.insert(c.index).second||!validArc(c.arc))return false;
         const auto& a=c.arc;
         if(distance(prior.center,a.center)>1e-7||distance(prior.normal,a.normal)>1e-10||std::abs(prior.radius-a.radius)>1e-7||
            std::abs(prior.span-a.span)*std::max(prior.radius,a.radius)>1e-7||distance(prior.start,a.start)>1e-7||distance(prior.mid,a.mid)>1e-7||distance(prior.end,a.end)>1e-7)continue;

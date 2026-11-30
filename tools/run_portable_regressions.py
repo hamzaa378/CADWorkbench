@@ -14,6 +14,13 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 
 ROOT=Path(__file__).resolve().parents[1]
 SOURCES=(
+    "planar_placement87_portable_tests.cpp",
+    "d88_engineering_portable_tests.cpp",
+    "d89_engineering_portable_tests.cpp",
+    "pocket_profiles90_portable_tests.cpp",
+    "dimensional_inspection86_portable_tests.cpp",
+    "nominal_datum86_portable_tests.cpp",
+    "manufacturing_job85_portable_tests.cpp",
     "manufacturing82_portable_tests.cpp",
     "manufacturing81_portable_tests.cpp",
     "folded_manufacture79_portable_tests.cpp",

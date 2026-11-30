@@ -1,0 +1,408 @@
+{
+  "release": "D90 HF1",
+  "date": "2026-11-30",
+  "native_tested_source_zip_sha256": "21841c084b4845d180ec6157543170a703514fdbe7f8314a4c18fe13e88c2067",
+  "native_tested_manifest_sha256": "1228d8ba2e2cc50974c52a82cc8d5e751d78cd9e410986a36984134cebfd5b22",
+  "native_executable_sha256": "0afebb9c17f78f2fdabf76689214d305d60ed82b3505c7a2100134d29eca661c",
+  "native_ctest": {
+    "passed": 130,
+    "total": 130,
+    "seconds": 111.52
+  },
+  "native_fixtures": {
+    "verified": 21,
+    "total": 21
+  },
+  "scoped_live_ui": {
+    "passed": 61,
+    "total": 61,
+    "original_pass": 59,
+    "retry_pass": 2
+  },
+  "portable_cpp": {
+    "passed": 133,
+    "total": 133,
+    "scope": "historical D90 source run"
+  },
+  "full_python": "INCOMPLETE_TIMEOUT_NO_FINAL_RESULT",
+  "formal_approval": false,
+  "native_evidence_sha256": "42457178ac8ee0cc5b3d46a6bc3aa77635fe9959b684eb9f27d19d85bfa4753e",
+  "ui_evidence_sha256": [
+    "af807734107bd6fad29a689af7a928840e8594e1c2fd77643ebf94d5826046c8",
+    "27c915952350644edefd78fd1da98ac2dd0a3c06f2699db73e73836d01ebd31d"
+  ],
+  "archive_entry_counts": {
+    "MegaD90_20261130_163736_b1d0a7_all.zip": 1847,
+    "MegaD90_HF1_20261130_180030_0d19bd.zip": 52,
+    "MegaD90_Native_Evidence_20261130_163735_352d5a.zip": 31
+  },
+  "ui_cases": [
+    {
+      "id": "D52_contour",
+      "status": "PASS",
+      "elapsed_s": 10.159,
+      "run": "original"
+    },
+    {
+      "id": "D52_configuration",
+      "status": "PASS",
+      "elapsed_s": 22.118,
+      "run": "original"
+    },
+    {
+      "id": "D52_root_limits",
+      "status": "PASS",
+      "elapsed_s": 22.832,
+      "run": "original"
+    },
+    {
+      "id": "D52_60_drawing",
+      "status": "PASS",
+      "elapsed_s": 56.309,
+      "run": "original"
+    },
+    {
+      "id": "D53_package_roundtrip",
+      "status": "PASS",
+      "elapsed_s": 44.187,
+      "run": "original"
+    },
+    {
+      "id": "D54_revision_conflict",
+      "status": "PASS",
+      "elapsed_s": 46.082,
+      "run": "original"
+    },
+    {
+      "id": "D53_56_profile_recipe",
+      "status": "PASS",
+      "elapsed_s": 46.988,
+      "run": "original"
+    },
+    {
+      "id": "D54_revolve",
+      "status": "PASS",
+      "elapsed_s": 45.645,
+      "run": "original"
+    },
+    {
+      "id": "D57_multiloop",
+      "status": "PASS",
+      "elapsed_s": 19.03,
+      "run": "original"
+    },
+    {
+      "id": "D58_hole_batch",
+      "status": "PASS",
+      "elapsed_s": 49.37,
+      "run": "original"
+    },
+    {
+      "id": "D58_translation_pattern",
+      "status": "PASS",
+      "elapsed_s": 47.278,
+      "run": "original"
+    },
+    {
+      "id": "D59_bend_band",
+      "status": "PASS",
+      "elapsed_s": 22.222,
+      "run": "original"
+    },
+    {
+      "id": "D60_selected_contour",
+      "status": "PASS",
+      "elapsed_s": 24.087,
+      "run": "original"
+    },
+    {
+      "id": "D61_tracked_profile",
+      "status": "PASS",
+      "elapsed_s": 53.283,
+      "run": "original"
+    },
+    {
+      "id": "D62_external_revision",
+      "status": "PASS",
+      "elapsed_s": 83.093,
+      "run": "original"
+    },
+    {
+      "id": "D63_fasteners",
+      "status": "PASS",
+      "elapsed_s": 42.557,
+      "run": "original"
+    },
+    {
+      "id": "D63_flange",
+      "status": "PASS",
+      "elapsed_s": 41.825,
+      "run": "original"
+    },
+    {
+      "id": "D63_convex_pocket",
+      "status": "PASS",
+      "elapsed_s": 21.651,
+      "run": "original"
+    },
+    {
+      "id": "D64_project_motion",
+      "status": "PASS",
+      "elapsed_s": 39.135,
+      "run": "original"
+    },
+    {
+      "id": "D64_rigid_pattern",
+      "status": "PASS",
+      "elapsed_s": 41.786,
+      "run": "original"
+    },
+    {
+      "id": "D53_54_library_import",
+      "status": "PASS",
+      "elapsed_s": 25.67,
+      "run": "original"
+    },
+    {
+      "id": "D55_configured_extract",
+      "status": "PASS",
+      "elapsed_s": 36.072,
+      "run": "original"
+    },
+    {
+      "id": "D53_loft",
+      "status": "PASS",
+      "elapsed_s": 53.731,
+      "run": "original"
+    },
+    {
+      "id": "D54_straight_sweep",
+      "status": "PASS",
+      "elapsed_s": 49.917,
+      "run": "original"
+    },
+    {
+      "id": "D54_join_copy",
+      "status": "PASS",
+      "elapsed_s": 39.846,
+      "run": "original"
+    },
+    {
+      "id": "D54_intersect_copy",
+      "status": "PASS",
+      "elapsed_s": 40.201,
+      "run": "original"
+    },
+    {
+      "id": "D55_inplace_cut",
+      "status": "PASS",
+      "elapsed_s": 40.491,
+      "run": "original"
+    },
+    {
+      "id": "D64_boundary_patch",
+      "status": "PASS",
+      "elapsed_s": 133.848,
+      "run": "original"
+    },
+    {
+      "id": "D55_hollow_loft_recipe",
+      "status": "PASS",
+      "elapsed_s": 38.28,
+      "run": "original"
+    },
+    {
+      "id": "D55_closed_sweep_recipe",
+      "status": "PASS",
+      "elapsed_s": 45.296,
+      "run": "original"
+    },
+    {
+      "id": "D56_two_bore_loft_recipe",
+      "status": "PASS",
+      "elapsed_s": 45.746,
+      "run": "original"
+    },
+    {
+      "id": "M66_face_boundary",
+      "status": "PASS",
+      "elapsed_s": 50.734,
+      "run": "original"
+    },
+    {
+      "id": "M67_69_tracked_parameters",
+      "status": "PASS",
+      "elapsed_s": 72.232,
+      "run": "original"
+    },
+    {
+      "id": "A2_atomic_sketch_batch",
+      "status": "PASS",
+      "elapsed_s": 47.872,
+      "run": "original"
+    },
+    {
+      "id": "A2_explicit_profile_rebind",
+      "status": "PASS",
+      "elapsed_s": 55.401,
+      "run": "original"
+    },
+    {
+      "id": "A2_multiloop_cancel",
+      "status": "PASS",
+      "elapsed_s": 13.177,
+      "run": "original"
+    },
+    {
+      "id": "A3_editable_multiloop_history",
+      "status": "PASS",
+      "elapsed_s": 60.353,
+      "run": "original"
+    },
+    {
+      "id": "A4_reviewed_linear_pattern",
+      "status": "PASS",
+      "elapsed_s": 48.496,
+      "run": "original"
+    },
+    {
+      "id": "B1_circular_resize",
+      "status": "PASS",
+      "elapsed_s": 66.116,
+      "run": "original"
+    },
+    {
+      "id": "B2_tilted_pattern",
+      "status": "PASS",
+      "elapsed_s": 50.016,
+      "run": "original"
+    },
+    {
+      "id": "AB77_indexed_boundary",
+      "status": "PASS",
+      "elapsed_s": 51.705,
+      "run": "original"
+    },
+    {
+      "id": "AB77_nested_circular",
+      "status": "PASS",
+      "elapsed_s": 53.393,
+      "run": "original"
+    },
+    {
+      "id": "AB77_live_cylinder",
+      "status": "PASS",
+      "elapsed_s": 51.589,
+      "run": "original"
+    },
+    {
+      "id": "AB77_linked_clearance",
+      "status": "PASS",
+      "elapsed_s": 18.147,
+      "run": "original"
+    },
+    {
+      "id": "C83_sewing",
+      "status": "PASS",
+      "elapsed_s": 53.596,
+      "run": "original"
+    },
+    {
+      "id": "C83_plane_split",
+      "status": "PASS",
+      "elapsed_s": 37.732,
+      "run": "original"
+    },
+    {
+      "id": "C83_connected_trim",
+      "status": "PASS",
+      "elapsed_s": 49.49,
+      "run": "original"
+    },
+    {
+      "id": "C83_linked_slots",
+      "status": "PASS",
+      "elapsed_s": 63.881,
+      "run": "original"
+    },
+    {
+      "id": "C83_variable_fillet_edit",
+      "status": "PASS",
+      "elapsed_s": 38.595,
+      "run": "original"
+    },
+    {
+      "id": "C83_rotated_bore",
+      "status": "PASS",
+      "elapsed_s": 19.542,
+      "run": "original"
+    },
+    {
+      "id": "C83_cad_fixture",
+      "status": "PASS",
+      "elapsed_s": 21.876,
+      "run": "original"
+    },
+    {
+      "id": "C83_successive_stock",
+      "status": "PASS",
+      "elapsed_s": 44.771,
+      "run": "original"
+    },
+    {
+      "id": "C83_stock_comparison",
+      "status": "PASS",
+      "elapsed_s": 30.68,
+      "run": "original"
+    },
+    {
+      "id": "D90_ordered_job",
+      "status": "PASS",
+      "elapsed_s": 14.455,
+      "run": "original"
+    },
+    {
+      "id": "D90_circular_pocket",
+      "status": "PASS",
+      "elapsed_s": 31.233,
+      "run": "original"
+    },
+    {
+      "id": "D90_rectangular_pocket",
+      "status": "PASS",
+      "elapsed_s": 23.643,
+      "run": "HF1"
+    },
+    {
+      "id": "D90_rough_finish",
+      "status": "PASS",
+      "elapsed_s": 32.676,
+      "run": "original"
+    },
+    {
+      "id": "D90_drawing_inspection",
+      "status": "PASS",
+      "elapsed_s": 25.681,
+      "run": "original"
+    },
+    {
+      "id": "D90_datum_planar_selection_guard",
+      "status": "PASS",
+      "elapsed_s": 15.502,
+      "run": "original"
+    },
+    {
+      "id": "D90_nominal_datum",
+      "status": "PASS",
+      "elapsed_s": 39.676,
+      "run": "HF1"
+    },
+    {
+      "id": "D90_planar_motion",
+      "status": "PASS",
+      "elapsed_s": 80.502,
+      "run": "original"
+    }
+  ],
+  "publication_scope": "Documentation and exact historical HF1 overlay added; native C++ and build scripts unchanged; no new native run."
+}

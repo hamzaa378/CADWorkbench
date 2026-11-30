@@ -37,13 +37,31 @@ struct FlatHole{double x,y,diameter;size_t flange;double span=0,angle=0;};
 // Span is the distance between semicircular end centres, not overall length.
 inline double cutArea(double diameter,double span){return std::numbers::pi*diameter*diameter/4+diameter*span;}
 inline double slotRadians(double angle){return std::remainder(angle,360.)*std::numbers::pi/180;}
-// Conservative minimum web using circumscribed disks; deliberately rejects some
-// valid close parallel slots, but never accepts overlapping capsule envelopes.
+// Exact capsule centre-segment distance in the developed sheet plane. Use
+// conservative numerical padding for near-contact, and preserve circle behavior.
 inline double envelopeRadius(const FlatHole& h){return (h.diameter+h.span)/2;}
+using P2=std::array<double,2>;
+inline P2 sub2(P2 a,P2 b){return {a[0]-b[0],a[1]-b[1]};}
+inline double dot2(P2 a,P2 b){return a[0]*b[0]+a[1]*b[1];}
+inline double cross2(P2 a,P2 b){return a[0]*b[1]-a[1]*b[0];}
+inline double pointSegment2(P2 p,P2 a,P2 b){auto d=sub2(b,a),v=sub2(p,a);double den=dot2(d,d);double t=den>0?std::clamp(dot2(v,d)/den,0.,1.):0.;return std::hypot(v[0]-t*d[0],v[1]-t*d[1]);}
+inline double centreDistance(const FlatHole& a,const FlatHole& b){
+    const double t=slotRadians(a.angle),u=slotRadians(b.angle);
+    // Translate to the first centre to reduce cancellation in large layouts.
+    const P2 p{-a.span/2*std::cos(t),-a.span/2*std::sin(t)},q{-p[0],-p[1]},r{b.x-a.x-b.span/2*std::cos(u),b.y-a.y-b.span/2*std::sin(u)},s{b.x-a.x+b.span/2*std::cos(u),b.y-a.y+b.span/2*std::sin(u)};
+    const auto v=sub2(q,p),w=sub2(s,r),k=sub2(r,p);const double den=cross2(v,w);
+    if(den!=0){const double x=cross2(k,w)/den,y=cross2(k,v)/den;if(x>=0&&x<=1&&y>=0&&y<=1)return 0.;}
+    return std::min({pointSegment2(p,r,s),pointSegment2(q,r,s),pointSegment2(r,p,q),pointSegment2(s,p,q)});
+}
+inline bool sufficientWeb(const FlatHole& a,const FlatHole& b,double web){
+    if(a.span==0&&b.span==0)return std::hypot(a.x-b.x,a.y-b.y)>=a.diameter/2+b.diameter/2+web;
+    const double pad=1e-8+1e-12*std::max({std::abs(a.x),std::abs(a.y),std::abs(b.x),std::abs(b.y),a.span,b.span});
+    return std::min(centreDistance(a,b),centreDistance(b,a))>=a.diameter/2+b.diameter/2+web+pad;
+}
 inline bool holes(const Layout& layout,const std::vector<Hole>& input,double edgeMargin,double bendMargin,double web,std::vector<FlatHole>* out,std::string* e=nullptr){
  if(!out||layout.zones.empty()||layout.zones.size()>101||!std::isfinite(layout.width)||layout.width<=0||!std::isfinite(layout.length)||layout.length<=0||input.size()>200)return fail(e,"Invalid hole review inventory.");for(double v:{edgeMargin,bendMargin,web})if(!std::isfinite(v)||v<0||v>1e6)return fail(e,"Invalid hole margins.");
  double last=0;for(size_t i=0;i<layout.zones.size();++i){const auto& z=layout.zones[i];if(!std::isfinite(z.start)||!std::isfinite(z.end)||z.start!=last||z.end<=z.start||z.bend!=(i%2==1)||z.index!=i/2)return fail(e,"Invalid developed station map.");last=z.end;}if(last!=layout.length||layout.zones.back().bend)return fail(e,"Invalid developed sheet extent.");
- std::vector<FlatHole> result;for(const auto& h:input){if(h.flange>=((layout.zones.size()+1)/2)||!std::isfinite(h.along)||!std::isfinite(h.across)||!std::isfinite(h.diameter)||h.diameter<=0||h.diameter>1e6||!std::isfinite(h.span)||h.span<0||h.span>1e6||(h.span>0&&h.span<1e-4)||!std::isfinite(h.angle)||std::abs(h.angle)>360)return fail(e,"Invalid flange cut profile.");const size_t i=2*h.flange;const auto& z=layout.zones[i];double r=h.diameter/2,left=i?bendMargin:edgeMargin,right=i+1<layout.zones.size()?bendMargin:edgeMargin;const double a=slotRadians(h.angle),rx=r+h.span/2*std::abs(std::cos(a)),ry=r+h.span/2*std::abs(std::sin(a));if(h.along<rx+left||h.along>z.end-z.start-rx-right||h.across<ry+edgeMargin||h.across>layout.width-ry-edgeMargin)return fail(e,"Hole violates sheet edge or bend-zone clearance.");FlatHole f{z.start+h.along,h.across,h.diameter,h.flange,h.span,h.angle};for(const auto& p:result)if(std::hypot(f.x-p.x,f.y-p.y)<envelopeRadius(f)+envelopeRadius(p)+web)return fail(e,"Hole envelopes overlap or violate minimum web.");result.push_back(f);}
+ std::vector<FlatHole> result;for(const auto& h:input){if(h.flange>=((layout.zones.size()+1)/2)||!std::isfinite(h.along)||!std::isfinite(h.across)||!std::isfinite(h.diameter)||h.diameter<=0||h.diameter>1e6||!std::isfinite(h.span)||h.span<0||h.span>1e6||(h.span>0&&h.span<1e-4)||!std::isfinite(h.angle)||std::abs(h.angle)>360)return fail(e,"Invalid flange cut profile.");const size_t i=2*h.flange;const auto& z=layout.zones[i];double r=h.diameter/2,left=i?bendMargin:edgeMargin,right=i+1<layout.zones.size()?bendMargin:edgeMargin;const double a=slotRadians(h.angle),rx=r+h.span/2*std::abs(std::cos(a)),ry=r+h.span/2*std::abs(std::sin(a));if(h.along<rx+left||h.along>z.end-z.start-rx-right||h.across<ry+edgeMargin||h.across>layout.width-ry-edgeMargin)return fail(e,"Hole violates sheet edge or bend-zone clearance.");FlatHole f{z.start+h.along,h.across,h.diameter,h.flange,h.span,h.angle};for(const auto& p:result)if(!sufficientWeb(f,p,web))return fail(e,"Hole or slot profiles overlap or violate minimum web.");result.push_back(f);}
  *out=std::move(result);if(e)e->clear();return true;
 }
 // Review-only DXF in mm, straight blank and circular proposed holes.

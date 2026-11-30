@@ -1,0 +1,98 @@
+{
+  "stage": "D84 standalone manufacturing job development candidate",
+  "focused_tests": {
+    "passed": 13,
+    "failed": 0,
+    "skipped": 0
+  },
+  "independent_geometry_comparison": [
+    {
+      "stage": 1,
+      "native_mm3": 19703.451332235385,
+      "replay_mm3": 19703.451332235385,
+      "native_minus_replay_mm3": 0.0,
+      "replay_minus_native_mm3": 0.0
+    },
+    {
+      "stage": 2,
+      "native_mm3": 19406.902664470763,
+      "replay_mm3": 19406.902664470763,
+      "native_minus_replay_mm3": 0.0,
+      "replay_minus_native_mm3": 0.0
+    }
+  ],
+  "native_evidence_sha256": "7902c60f0743551f6ef6a7bbd22cf4e41330024a8f33ea8e8b2c96e8d402399d",
+  "example_replay": {
+    "schema": "cadworkbench.manufacturing-job-result.v1",
+    "scope": "UNISSUED ideal 3-axis flat-end stock replay; conservative fixture boxes only; no CNC, holder/machine certification, cutting forces or formal approval.",
+    "formal_approval": false,
+    "original_job_sha256": "5716e486e8d84e79ccda82955f6155f3a2fe8217e43060ace8e91c25bf19f1ea",
+    "job_sha256": "d6cb684ecb282d1c96f8a76fa43b996a917da96142b5871284317eba4fb30dab",
+    "initial_mm3": 19999.999999999996,
+    "remaining_mm3": 19406.902664470763,
+    "total_removed_mm3": 593.0973355292335,
+    "operations": [
+      {
+        "id": "rough_slot",
+        "csv_file": "operation_001.csv",
+        "csv_sha256": "df278d928bd943c937e416059469ea493cff68b6011fabd418ec1a381d752ce3",
+        "input_stock_sha256": "29507471c8fa66347d8d6c990272931c6fff3a0dc79d1dd8e09561f9d9f9c626",
+        "output_stock_file": "stock_001.brep",
+        "output_stock_sha256": "aaa004e849e606197003f5bce9ccff8e3b53e3ab23211d71226f6765bdf2e2bb",
+        "initial_mm3": 19999.999999999996,
+        "remaining_mm3": 19703.451332235385,
+        "removed_mm3": 296.5486677646113,
+        "sweeps": 2,
+        "material_removing_sweeps": 2,
+        "distance_mm": 48.14213562373095,
+        "nominal_seconds": 33.085281374238576,
+        "fixture_boxes_checked": 1
+      },
+      {
+        "id": "second_slot",
+        "csv_file": "operation_002.csv",
+        "csv_sha256": "6cc0ae19025b9006a3df082918bb1007d2370f608b4a90492d65542f91ebe053",
+        "input_stock_sha256": "aaa004e849e606197003f5bce9ccff8e3b53e3ab23211d71226f6765bdf2e2bb",
+        "output_stock_file": "stock_002.brep",
+        "output_stock_sha256": "7e203d501a34cc42e8a31ae6e59de2ef702e0510d76e60504a5c94b8e3402f42",
+        "initial_mm3": 19703.451332235385,
+        "remaining_mm3": 19406.902664470763,
+        "removed_mm3": 296.5486677646222,
+        "sweeps": 2,
+        "material_removing_sweeps": 2,
+        "distance_mm": 60.92582403567252,
+        "nominal_seconds": 40.75549442140351,
+        "fixture_boxes_checked": 1
+      }
+    ],
+    "files": {
+      "job.json": "d6cb684ecb282d1c96f8a76fa43b996a917da96142b5871284317eba4fb30dab",
+      "operation_001.csv": "df278d928bd943c937e416059469ea493cff68b6011fabd418ec1a381d752ce3",
+      "operation_002.csv": "6cc0ae19025b9006a3df082918bb1007d2370f608b4a90492d65542f91ebe053",
+      "original_job.json": "5716e486e8d84e79ccda82955f6155f3a2fe8217e43060ace8e91c25bf19f1ea",
+      "stock_000.brep": "29507471c8fa66347d8d6c990272931c6fff3a0dc79d1dd8e09561f9d9f9c626",
+      "stock_001.brep": "aaa004e849e606197003f5bce9ccff8e3b53e3ab23211d71226f6765bdf2e2bb",
+      "stock_002.brep": "7e203d501a34cc42e8a31ae6e59de2ef702e0510d76e60504a5c94b8e3402f42"
+    }
+  },
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 809,
+    "lines_scanned": 119465,
+    "cpp_files": 267,
+    "python_files": 318,
+    "powershell_files": 10,
+    "portable_regressions": 126,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16461,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "native_windows": "NOT_RUN",
+  "portable_cpp_execution": "NOT_RUN",
+  "formal_approval": false
+}

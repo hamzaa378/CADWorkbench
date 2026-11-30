@@ -1,3 +1,15 @@
+# Current verified checkpoint — D90 HF1
+
+130/130 native CTests; 61/61 scoped UI cases; 21/21 fixture hashes. See [current release](MEGA_D90_VERIFIED_RELEASE.md) and [results](MEGA_D90_VERIFIED_RELEASE.json). D90 original portable C++ 133/133; full Python incomplete. Native code unchanged; no fresh publication build. All following entries are historical.
+
+---
+
+# Mega D Pass 1 candidate
+
+13 focused D84 Python/OCP tests passed and independent Boolean comparison matched C83 Windows stock outputs. Native application unchanged, no fresh native or GUI gate run. See [D84 scope](MEGA_D_PASS1.md). C83 native/GUI verification below remains historical.
+
+---
+
 # Current verified checkpoint
 
 C83 native / HF1 UI verified: 130/130 native CTests, 53/53 scoped live UI cases and 19 fixture files. See [release record](MEGA_C83_VERIFIED_RELEASE.md). Historical C83 manifest and executable remain pinned. This publication is not a new native run.

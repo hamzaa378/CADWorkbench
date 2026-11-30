@@ -1,0 +1,18 @@
+{
+  "scope": "Independent OCP geometry probe; not native application acceptance",
+  "status": "PASS",
+  "sampled_fixture_overlap_mm3": [
+    0.0,
+    0.0,
+    0.0,
+    12.0,
+    72.0,
+    12.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "safe_sample_max_fixture_overlap_mm3": 0.0,
+  "safe_final_solid_volume_mm3": 72.0,
+  "safe_final_parent_overlap_mm3": 0.0
+}

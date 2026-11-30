@@ -1,0 +1,107 @@
+{
+  "schema": "cadworkbench.native-manufacturing-job.v1",
+  "units": "mm",
+  "stock": {
+    "width": 50,
+    "length": 40,
+    "thickness": 10
+  },
+  "fixtures": [
+    {
+      "lo": [
+        100,
+        100,
+        0
+      ],
+      "hi": [
+        110,
+        110,
+        10
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "id": "rough_slot",
+      "safe_z": 5,
+      "max_depth": 2,
+      "radius": 3,
+      "flute_length": 5,
+      "envelope_height": 5,
+      "margin": 0,
+      "moves": [
+        [
+          "RAPID_XY",
+          10.0,
+          10.0,
+          5.0,
+          100.0
+        ],
+        [
+          "FEED_Z",
+          10.0,
+          10.0,
+          -2.0,
+          50.0
+        ],
+        [
+          "FEED_XY",
+          30.0,
+          10.0,
+          -2.0,
+          100.0
+        ],
+        [
+          "RETRACT_Z",
+          30.0,
+          10.0,
+          5.0,
+          100.0
+        ]
+      ],
+      "home_rate": 1000,
+      "envelope_radius": 3
+    },
+    {
+      "id": "second_slot",
+      "safe_z": 5,
+      "max_depth": 2,
+      "radius": 3,
+      "flute_length": 5,
+      "envelope_height": 5,
+      "margin": 0,
+      "moves": [
+        [
+          "RAPID_XY",
+          10.0,
+          25.0,
+          5.0,
+          100.0
+        ],
+        [
+          "FEED_Z",
+          10.0,
+          25.0,
+          -2.0,
+          50.0
+        ],
+        [
+          "FEED_XY",
+          30.0,
+          25.0,
+          -2.0,
+          100.0
+        ],
+        [
+          "RETRACT_Z",
+          30.0,
+          25.0,
+          5.0,
+          100.0
+        ]
+      ],
+      "home_rate": 1000,
+      "envelope_radius": 3
+    }
+  ]
+}

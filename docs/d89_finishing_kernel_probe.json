@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "scope": "Actual C++ planner paths independently replayed in OCP; not native Qt application acceptance.",
+  "rough_removed_mm3": 503.22575889595464,
+  "finish_removed_mm3": 118.31108078625039,
+  "total_removed_mm3": 621.536839682205,
+  "remaining_mm3": 19378.46316031779,
+  "ideal_mm3": 628.3185307179587,
+  "rough_sweeps": 34,
+  "finish_sweeps": 21,
+  "valid_single_solids": true
+}

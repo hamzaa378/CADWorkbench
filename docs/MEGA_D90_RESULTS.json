@@ -1,0 +1,34 @@
+{
+  "candidate": "D90",
+  "portable_cpp_gcc": {
+    "passed": 133,
+    "registered": 133
+  },
+  "new_focused_assertions": {
+    "gcc": 1919,
+    "clang": 1919
+  },
+  "independent_rectangular_replay": {
+    "status": "PASS",
+    "scope": "Compiled planner independently replayed in OCP; not native application acceptance",
+    "removed_mm3": 464.5486677646186,
+    "remaining_mm3": 19535.451332235378,
+    "expected_removed_mm3": 464.54866776461625,
+    "sweeps": 11
+  },
+  "focused_python": {
+    "D90_gate": 5,
+    "C83_gate": 7
+  },
+  "full_python": "INCOMPLETE_TIMEOUT_NO_FINAL_RESULT",
+  "static_source_audit": {
+    "files_scanned": 838,
+    "status": "PASS"
+  },
+  "native_ctest_registered": 130,
+  "native_ctest_executed": 0,
+  "live_ui_registered": 61,
+  "live_ui_executed": 0,
+  "native_fixtures_expected": 21,
+  "formal_approval": false
+}

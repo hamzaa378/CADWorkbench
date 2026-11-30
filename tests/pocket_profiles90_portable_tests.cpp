@@ -1,0 +1,9 @@
+#include "core/PocketProfiles90.h"
+#include <iostream>
+#include <cstdlib>
+#include <limits>
+int main(){using namespace cad;int n=0;auto check=[&](bool b){++n;if(!b){std::cerr<<"failure "<<n<<'\n';std::exit(1);}};pocket90::Input in;pocket90::Result out;std::string why;
+ check(pocket90::build(in,{},&out,&why));pocket88::Result original;check(pocket88::build(in.common,&original));check(out.job.operations[0].moves.size()==original.job.operations[0].moves.size());for(size_t i=0;i<out.job.operations[0].moves.size();++i){const auto& a=out.job.operations[0].moves[i];const auto& b=original.job.operations[0].moves[i];check(a.kind==b.kind&&a.x==b.x&&a.y==b.y&&a.z==b.z&&a.rate==b.rate);}
+ in.allowance=1;check(pocket90::build(in,{},&out,&why)&&out.stages.size()==2);in.rectangular=true;check(!pocket90::build(in,{},&out,&why)&&out.stages.size()==2);in.allowance=0;
+ for(double hx:{5.,8.,10.,15.})for(double hy:{4.,6.,9.,12.})for(double step:{1.,2.,3.}){in.halfX=hx;in.halfY=hy;in.common.stepOver=step;check(pocket90::build(in,{},&out,&why));check(out.rows>=2&&out.layers==1&&out.stages.size()==1);for(const auto& cut:out.stages[0].cuts.cuts){for(auto p:{cut.a,cut.b})check(p[0]-cut.radius>=in.common.cx-hx-1e-9&&p[0]+cut.radius<=in.common.cx+hx+1e-9&&p[1]-cut.radius>=in.common.cy-hy-1e-9&&p[1]+cut.radius<=in.common.cy+hy+1e-9&&p[2]==-2);}}
+ in.halfX=10;in.halfY=6;in.common.stepOver=3;check(pocket90::build(in,{},&out));auto prior=out.job.operations[0].moves.size();review78::Box hit{{24,19,-1},{26,21,1}};check(!pocket90::build(in,{hit},&out,&why)&&out.job.operations[0].moves.size()==prior);in.halfX=2;check(!pocket90::build(in,{},&out));in.halfX=10;in.common.stepOver=.00001;check(!pocket90::build(in,{},&out));in.common.stepOver=3;in.common.cx=1;check(!pocket90::build(in,{},&out));in.common.cx=25;in.halfY=std::numeric_limits<double>::quiet_NaN();check(!pocket90::build(in,{},&out));std::cout<<n<<" assertions PASS\n";}

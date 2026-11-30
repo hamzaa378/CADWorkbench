@@ -1,0 +1,36 @@
+{
+  "stage": "D86 source candidate",
+  "predecessor_archive_sha256": "4de1224c545eff8fd9badaeadd65bb502ccbbffa292ae2ad2196b694c6417451",
+  "predecessor_manifest_sha256": "05cc73236e9c36c5e6f351d2a637ef3364d684a47f73ec0c964891768c193bfb",
+  "focused_cpp_assertions_per_compiler": {
+    "dimensional_inspection86": 25042,
+    "nominal_datum86": 5769
+  },
+  "compilers": [
+    "GCC",
+    "Clang"
+  ],
+  "focused_registered_cpp_executables_passed": 9,
+  "static_audit": {
+    "status": "PASS_STATIC_SOURCE_INTEGRITY",
+    "files_scanned": 818,
+    "lines_scanned": 120037,
+    "cpp_files": 271,
+    "python_files": 318,
+    "powershell_files": 10,
+    "portable_regressions": 129,
+    "native_ctest_registrations": 130,
+    "largest_cpp_file": "src/core/SceneDocument.cpp",
+    "largest_cpp_lines": 16461,
+    "warnings": [
+      "This audit is STATIC only: Windows MSVC/Qt/OCCT compile, 130 native CTests and manual acceptance remain independent gates.",
+      "The large GUI translation unit is a maintainability and MSVC build risk; newly connected commands need native verification."
+    ],
+    "problems": []
+  },
+  "full_portable_cpp": "NOT_RUN",
+  "full_python": "NOT_RUN",
+  "native_windows": "NOT_RUN",
+  "live_ui": "NOT_RUN",
+  "formal_approval": false
+}

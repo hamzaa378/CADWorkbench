@@ -85,6 +85,9 @@ add_library(cadcore STATIC
     src/core/FoldedManufacture79.h
     src/core/ManufacturingStock80.h
     src/core/ManufacturingStock80.cpp
+    src/core/PocketProfiles90.h
+    src/core/ManufacturingJob85.h
+    src/core/ManufacturingJob85.cpp
     src/core/Manufacturing81.h
     src/core/ManufacturingComparison81.cpp
     src/core/SurfaceModeling.h

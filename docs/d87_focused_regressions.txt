@@ -1,0 +1,19 @@
+PASS geometry_witness74_portable_tests.cpp
+PASS 10002 assertions
+PASS planar_placement87_portable_tests.cpp
+6134 assertions passed
+PASS manufacturing82_portable_tests.cpp
+3626 assertions passed
+PASS nominal_datum86_portable_tests.cpp
+5769 assertions passed
+PASS manufacturing_review78_portable_tests.cpp
+25023 assertions passed
+PASS folded_manufacture79_portable_tests.cpp
+3349 assertions passed
+PASS manufacturing_job85_portable_tests.cpp
+618 assertions passed
+PASS articulated_assembly_v170_tests.cpp
+41 articulated network checks passed
+PASS assembly_gap_closure76_portable_tests.cpp
+19752 assertions passed
+PASS: 9 portable C++ regression executables

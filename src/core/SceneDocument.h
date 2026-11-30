@@ -1148,6 +1148,9 @@ public:
     // Continue an ideal cutting preview on an actual aligned single stock solid.
     bool prepareCadStock82(const QString& stockId,const std::vector<neutral49::Move>& moves,double safe,double depth,
         double radius,double flute,SceneDocument* destination,QString* report,QString* error=nullptr) const;
+    // D85: self-contained nominal job JSON; detached stock stages, all-or-nothing.
+    bool prepareManufacturingJob85(const QByteArray& specification,SceneDocument* destination,
+        QJsonObject* receipt,QString* error=nullptr) const;
     // Read-only geometric target/stock comparison; optional independent difference bodies.
     bool prepareStockComparison81(const QString& targetId,const QString& stockId,
         SceneDocument* destination,QString* report,QString* error=nullptr) const;
@@ -1280,6 +1283,7 @@ public:
     bool driveRevoluteJoint(const QString& childBodyId,double angleDegrees,QString* error = nullptr);
     bool bindCylinderJoint71(const FaceReference& parent,const FaceReference& child,double minimum,double maximum,quint64 revision,QString* error=nullptr,bool prismatic=false);
     bool validateCylinderJointAnchors71(QString* error=nullptr) const;
+    bool reviewPlanarPlacement87(const FaceReference& parent,const FaceReference& child,const QVector<double>& inputs,quint64 revision,bool commit,QString* report,QString* error=nullptr);
     bool bindRigidPlaneJoint74(const FaceReference& parent,const FaceReference& child,quint64 revision,QString* error=nullptr);
     bool addPrismaticJoint(const QString& parentBodyId,const QString& childBodyId,
                            double axisX,double axisY,double axisZ,double minimumMm,double maximumMm,

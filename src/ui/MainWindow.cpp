@@ -14,6 +14,8 @@
 #include "core/ConveyorMachine46.h"
 #include "CadToolIcons.h"
 #include "core/DrawingSheet.h"
+#include "core/DrawingInspection86.h"
+#include "core/DrawingDatum86.h"
 #include "core/HoleTable.h"
 #include "core/DrillingWorksheet.h"
 #include "core/DrillPath48.h"
@@ -585,6 +587,7 @@ void MainWindow::buildUi() {
     auto* editDrawingDetailsAction=file->addAction("Edit saved detail views...",this,&MainWindow::editDrawingDetails);
     auto* editDrawingSectionsAction=file->addAction("Edit saved section views...",this,&MainWindow::editDrawingSections);
     auto* inspectDrawingSourceAction=file->addAction("Check saved drawing source...",this,&MainWindow::inspectSavedDrawingSource);
+    file->addAction("Inspect measured part against saved drawing...",this,&MainWindow::inspectMeasuredDrawing86);
     file->addAction("Audit all linked drawing dimensions...",this,[this]{
         const QStringList selected=selectedIds();
         if(selected.size()!=1){reportError("Drawing link audit","Select exactly one drawing-sheet owner body.");return;}
@@ -1202,6 +1205,17 @@ void MainWindow::buildUi() {
         if(QMessageBox::question(this,"Review coaxial guide",QString("Parent radius %1 mm; sliding radius %2 mm. Bind the common axis without moving either occurrence? This validates analytic alignment, not fit, contact or travel clearance.").arg(a.radiusMm).arg(b.radiusMm),QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes)return;
         if(!document_.bindCylinderJoint71(refs[0],refs[1],minimum,maximum,revision,&issue,true)){reportError("Coaxial guide",issue);return;}refresh(true);
     })->setObjectName("B2CylinderGuideAction");
+    assemblyMenu->addAction("Review planar component placement (U, V, rotation)...",this,[this]{
+        const auto refs=viewport_->selectedFaceReferences();if(viewport_->selectionMode()!=CadViewport::SelectionMode::Face||refs.size()!=2||refs[0].partId==refs[1].partId){reportError("Planar component placement","Select two current coplanar faces on distinct free components.");return;}
+        QStringList choices;for(const auto& ref:refs){const auto* p=document_.find(ref.partId);if(!p)return;choices<<QString("%1 | %2 | face %3").arg(p->name,ref.partId).arg(ref.faceIndex);}
+        const auto revision=document_.documentRevisionSerial();bool ok=false;
+        const auto fixed=QInputDialog::getItem(this,"Planar component placement","Fixed parent (other component moves):",choices,0,false,&ok);if(!ok)return;const int i=choices.indexOf(fixed);if(i<0)return;
+        const auto inputs=valuesDialog(this,"Relative planar displacement",{"U displacement (mm)","V displacement (mm)","Rotation about analytic normal (degrees)","World reference X (projected into U)","World reference Y","World reference Z"},{10,0,0,1,0,0},-1e5,1e5);if(!inputs)return;
+        QString report,why;const auto review=[&](bool commit){return document_.reviewPlanarPlacement87(refs[i],refs[1-i],*inputs,revision,commit,&report,&why);};
+        if(!review(false)){reportError("Planar component placement",why);return;}
+        if(QMessageBox::question(this,"Review planar component placement",report+"\n\nApply as one undoable placement?",QMessageBox::Apply|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Apply)return;
+        if(!review(true)){reportError("Planar component placement",why);return;}refresh(true);
+    })->setObjectName("D87PlanarPlacementAction");
     assemblyMenu->addAction("Create / reassociate rigid coplanar joint...",this,[this]{
         const auto refs=viewport_->selectedFaceReferences();if(refs.size()!=2){reportError("Rigid plane joint","Select two planar faces on distinct solid component occurrences, parent first.");return;}
         const auto revision=document_.documentRevisionSerial();QString issue;
@@ -1773,6 +1787,7 @@ void MainWindow::buildUi() {
     inspect->addAction("Recognize CAD bores and plan nominal drilling...",this,&MainWindow::reviewCadBorePath81)->setObjectName("C81BorePathAction");
     inspect->addAction("Compare machined stock to target solid...",this,&MainWindow::reviewStockComparison81)->setObjectName("C81StockComparisonAction");
     inspect->addAction("Review nominal toolpath against fixture envelopes...",this,&MainWindow::reviewFixturePath78)->setObjectName("C78FixtureReviewAction");
+    inspect->addAction("Review and replay manufacturing job...",this,&MainWindow::reviewManufacturingJob85)->setObjectName("D85ManufacturingJobAction");
     auto* pocket50=inspect->addAction("Nominal pocket path planner...",this,&MainWindow::showPocket50);
     pocket50->setObjectName("S50PocketAction");
     inspect->addAction("Planar contour and bend worksheet...",this,&MainWindow::showPlanarWorkshop60)->setObjectName("S60PlanarWorkshopAction");
@@ -1811,6 +1826,7 @@ void MainWindow::buildUi() {
     auto* sectionAction = inspect->addAction("Planar section contour...",this,&MainWindow::measureSelectedBodySection);
     auto* surfaceSummaryAction = inspect->addAction("Surface type summary...",this,&MainWindow::summarizeSelectedBodySurfaces);
     auto* faceAreaAction = inspect->addAction("Measure selected face area...",this,&MainWindow::measureSelectedFaceArea);
+    inspect->addAction("Review nominal three-plane datum frame...",this,&MainWindow::reviewNominalDatum86);
     auto* faceAngleAction = inspect->addAction("Measure angle between planar faces...",this,&MainWindow::measureAngleBetweenSelectedFaces);
     auto* cylinderMeasureAction = inspect->addAction("Measure selected cylindrical face...",this,&MainWindow::measureSelectedCylindricalFace);
     auto* edgeLengthAction = inspect->addAction("Measure selected edge length...",this,&MainWindow::measureSelectedEdgeLength);
@@ -2941,6 +2957,33 @@ void MainWindow::summarizeSelectedBodySurfaces() {
         .arg(result.toroidalFaces).arg(result.toroidalArea,0,'f',3)
         .arg(result.otherFaces).arg(result.otherArea,0,'f',3);
     QMessageBox::information(this,"Surface type summary",report);
+}
+
+void MainWindow::reviewNominalDatum86(){
+    const auto refs=viewport_->selectedFaceReferences();
+    if(viewport_->selectionMode()!=CadViewport::SelectionMode::Face||refs.size()!=3){reportError("Nominal datum frame","Select three distinct planar faces of one solid in face selection mode.");return;}
+    QStringList labels;for(const auto& r:refs)labels<<QString("Face %1 | %2").arg(r.faceIndex).arg(r.partId);
+    if(labels[0]==labels[1]||labels[0]==labels[2]||labels[1]==labels[2]){reportError("Nominal datum frame","Duplicate face selection.");return;}
+    bool ok=false;const auto primary=QInputDialog::getItem(this,"Nominal datum frame","Primary plane A (positive Z = oriented face normal):",labels,0,false,&ok);if(!ok)return;
+    const int a=labels.indexOf(primary);if(a<0)return;auto remaining=labels;remaining.removeAt(a);
+    const auto secondary=QInputDialog::getItem(this,"Nominal datum frame","Secondary plane B (positive X = oriented face normal); remaining face is tertiary C:",remaining,0,false,&ok);if(!ok)return;
+    const int b=labels.indexOf(secondary);if(b<0||b==a)return;const int c=3-a-b;
+    const QVector<cad::FaceReference> ordered{refs.at(a),refs.at(b),refs.at(c)};
+    QJsonObject captured;QString error;if(!cad::datum86::capture(document_,ordered,&captured,&error)){reportError("Nominal datum frame",error);return;}
+    QDialog dialog(this);dialog.setObjectName("D86DatumDialog");dialog.setWindowTitle("Nominal three-plane datum frame");dialog.resize(700,540);
+    auto* layout=new QVBoxLayout(&dialog);auto* note=new QLabel("Nominal CAD plane intersection; Z follows A, X follows B, Y completes a right-handed frame. The planes are infinite geometric extensions, not a measured datum simulator or GD&T certification. Face references are valid only for this exact geometry revision.",&dialog);note->setWordWrap(true);layout->addWidget(note);
+    auto* preview=new QPlainTextEdit(QString::fromUtf8(QJsonDocument(captured).toJson(QJsonDocument::Indented)),&dialog);preview->setReadOnly(true);layout->addWidget(preview);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);auto* save=buttons->addButton("Save datum reference JSON...",QDialogButtonBox::ActionRole);layout->addWidget(buttons);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(save,&QPushButton::clicked,&dialog,[&]{
+        const auto path=QFileDialog::getSaveFileName(&dialog,"Save nominal datum frame","datum-frame.json","JSON (*.json)");if(path.isEmpty())return;
+        QJsonObject current;QString why;
+        if(!cad::datum86::capture(document_,ordered,&current,&why)||current!=captured){reportError("Nominal datum frame","Face geometry changed; select the current datum faces again. "+why);return;}
+        if(QFileInfo(path).suffix().compare("json",Qt::CaseInsensitive)!=0||QFileInfo(path).exists()||QFileInfo(path).isSymLink()){reportError("Nominal datum frame","Choose a new .json file; existing files are never overwritten.");return;}
+        QFile f(path);const auto bytes=QJsonDocument(current).toJson(QJsonDocument::Indented);
+        if(!f.open(QIODevice::WriteOnly|QIODevice::NewOnly)){reportError("Nominal datum frame","Could not create report.");return;}
+        if(f.write(bytes)!=bytes.size()||!f.flush()){f.close();f.remove();reportError("Nominal datum frame","Could not complete report write.");return;}f.close();statusBar()->showMessage("Nominal datum reference exported without changing model.",7000);
+    });dialog.exec();
 }
 
 void MainWindow::measureSelectedFaceArea() {
@@ -12746,6 +12789,46 @@ void MainWindow::editDrawingSections() {
     QString error;if(!document_.setDrawingSheetSettings(part->id,settings,&error)){reportError("Save drawing section views",error);return;}
     refresh();statusBar()->showMessage(QString("Saved %1 independently placed section view(s).").arg(sections.size()),8000);
 }
+void MainWindow::inspectMeasuredDrawing86(){
+    const auto ids=selectedIds();if(ids.size()!=1){reportError("Dimensional inspection","Select exactly one saved drawing owner.");return;}
+    const QString ownerId=ids.first();QJsonObject worksheet;QString error;
+    if(!cad::inspection86::makeWorksheet(document_,ownerId,&worksheet,&error)){reportError("Dimensional inspection",error);return;}
+    QDialog dialog(this);dialog.setObjectName("D86InspectionDialog");dialog.setWindowTitle("Revision-pinned dimensional inspection");dialog.resize(920,680);
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* note=new QLabel("Enter actual measured values and expanded uncertainty in mm. Keep the snapshot unchanged. PASS requires the entire uncertainty interval strictly inside the limits; FAIL requires it strictly outside. Boundary overlap is REVIEW. No formal approval or GD&T evaluation.",&dialog);note->setWordWrap(true);layout->addWidget(note);
+    auto* editor=new QPlainTextEdit(QString::fromUtf8(QJsonDocument(worksheet).toJson(QJsonDocument::Indented)),&dialog);editor->setObjectName("D86WorksheetJson");layout->addWidget(editor,2);
+    auto* results=new QPlainTextEdit(&dialog);results->setObjectName("D86InspectionResult");results->setReadOnly(true);layout->addWidget(results,1);
+    auto* buttons=new QDialogButtonBox(QDialogButtonBox::Close,&dialog);
+    auto* load=buttons->addButton("Load worksheet JSON...",QDialogButtonBox::ActionRole);
+    auto* run=buttons->addButton("Evaluate measurements",QDialogButtonBox::ActionRole);run->setObjectName("D86Evaluate");
+    auto* save=buttons->addButton("Save reviewed result JSON...",QDialogButtonBox::ActionRole);save->setEnabled(false);save->setObjectName("D86SaveResult");layout->addWidget(buttons);
+    QJsonObject reviewed;QByteArray reviewedText;
+    const auto invalidate=[&]{reviewed=QJsonObject{};reviewedText.clear();results->clear();save->setEnabled(false);};
+    connect(editor,&QPlainTextEdit::textChanged,&dialog,invalidate);
+    connect(buttons,&QDialogButtonBox::rejected,&dialog,&QDialog::reject);
+    connect(load,&QPushButton::clicked,&dialog,[&]{const auto path=QFileDialog::getOpenFileName(&dialog,"Open measurement worksheet",{},"JSON (*.json)");if(path.isEmpty())return;QFile f(path);if(!f.open(QIODevice::ReadOnly)||f.size()>1024*1024){reportError("Dimensional inspection","Cannot read worksheet or file exceeds 1 MiB.");return;}editor->setPlainText(QString::fromUtf8(f.readAll()));});
+    connect(run,&QPushButton::clicked,&dialog,[&]{
+        invalidate();const auto bytes=editor->toPlainText().toUtf8();QJsonParseError parse;
+        if(bytes.size()>1024*1024){reportError("Dimensional inspection","Worksheet exceeds 1 MiB.");return;}
+        const auto json=QJsonDocument::fromJson(bytes,&parse);QString why;
+        if(parse.error!=QJsonParseError::NoError||!json.isObject()){reportError("Dimensional inspection","Invalid worksheet JSON.");return;}
+        if(!cad::inspection86::evaluateWorksheet(document_,ownerId,json.object(),&reviewed,&why)){reportError("Dimensional inspection",why);return;}
+        reviewedText=bytes;results->setPlainText(QString::fromUtf8(QJsonDocument(reviewed).toJson(QJsonDocument::Indented)));save->setEnabled(true);
+    });
+    connect(save,&QPushButton::clicked,&dialog,[&]{
+        if(reviewed.isEmpty()||editor->toPlainText().toUtf8()!=reviewedText)return;
+        const auto path=QFileDialog::getSaveFileName(&dialog,"Save reviewed dimensional inspection","inspection-result.json","JSON (*.json)");if(path.isEmpty())return;
+        QJsonObject checked;QString why;
+        if(!cad::inspection86::evaluateWorksheet(document_,ownerId,reviewed.value("worksheet").toObject(),&checked,&why)||checked!=reviewed){invalidate();reportError("Dimensional inspection","Drawing or review changed. Evaluate again. "+why);return;}
+        if(QFileInfo(path).suffix().compare("json",Qt::CaseInsensitive)!=0||QFileInfo(path).exists()||QFileInfo(path).isSymLink()){reportError("Dimensional inspection","Choose a new .json destination; existing files are never overwritten.");return;}
+        QFile f(path);const auto data=QJsonDocument(checked).toJson(QJsonDocument::Indented);
+        if(!f.open(QIODevice::WriteOnly|QIODevice::NewOnly)){reportError("Dimensional inspection","Cannot create new report file.");return;}
+        if(f.write(data)!=data.size()||!f.flush()){f.close();f.remove();reportError("Dimensional inspection","Could not complete report write.");return;}f.close();
+        statusBar()->showMessage("Dimensional inspection report exported; source scene unchanged.",7000);
+    });
+    dialog.exec();
+}
+
 void MainWindow::inspectSavedDrawingSource() {
     const QStringList ids=selectedIds();
     if(ids.size()!=1){reportError("Check saved drawing source","Select one drawing-sheet master body.");return;}

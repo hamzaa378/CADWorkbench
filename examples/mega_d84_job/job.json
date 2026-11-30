@@ -1,0 +1,47 @@
+{
+  "schema": "cadworkbench.manufacturing-job.v1",
+  "units": "mm",
+  "stock": {
+    "width": 50,
+    "length": 40,
+    "thickness": 10
+  },
+  "fixtures": [
+    {
+      "lo": [
+        100,
+        100,
+        0
+      ],
+      "hi": [
+        110,
+        110,
+        10
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "id": "rough_slot",
+      "csv": "rough_slot.csv",
+      "sha256": "df278d928bd943c937e416059469ea493cff68b6011fabd418ec1a381d752ce3",
+      "safe_z": 5,
+      "max_depth": 2,
+      "radius": 3,
+      "flute_length": 5,
+      "envelope_height": 5,
+      "margin": 0
+    },
+    {
+      "id": "second_slot",
+      "csv": "second_slot.csv",
+      "sha256": "6cc0ae19025b9006a3df082918bb1007d2370f608b4a90492d65542f91ebe053",
+      "safe_z": 5,
+      "max_depth": 2,
+      "radius": 3,
+      "flute_length": 5,
+      "envelope_height": 5,
+      "margin": 0
+    }
+  ]
+}

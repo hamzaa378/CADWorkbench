@@ -1,3 +1,45 @@
+# CADWorkbench — Mega A+B+C+D D90 HF1
+
+Native engineering CAD/CAM workbench built with C++20, Qt 6 and OpenCascade. Parametric modelling, mechanical assemblies, robotics, surfaces, sheet metal, engineering drawings, nominal CNC planning, stock simulation and dimensional inspection.
+
+**Verified development prerelease — 30 November 2026:** 130/130 Windows native CTests, 61/61 scoped live UI cases (59 original + 2 HF1), 21/21 native fixture hashes; original D90 portable C++ regression 133/133. Full Python regression incomplete. See [release details](docs/MEGA_D90_VERIFIED_RELEASE.md), [verification summary](docs/MEGA_D90_VERIFIED_RELEASE.json) and [generalization roadmap](docs/D90_FUSION_GAP_ROADMAP.md).
+
+Verify source with `python -B VERIFY_SOURCE.py`; after staging use `python -B VERIFY_SOURCE.py --git-index`. The native-tested code is unchanged; this publication has a new metadata manifest. HF1 scripts are historical and pinned to the original D90 manifest. No formal engineering approval or complete Fusion 360 parity is claimed.
+
+## Historical checkpoints
+
+The entries below are retained for provenance and describe their status at the time, not the current D90 verification status.
+
+---
+
+> **D90 consolidated closure candidate:** [scope and Windows gate](docs/MEGA_D90_CLOSURE.md), [Fusion gap roadmap](docs/D90_FUSION_GAP_ROADMAP.md), [50-target tracking](docs/D90_50_FEATURE_TRACKING.csv). C83 HF1 remains protected.
+
+# CADWorkbench Mega D Pass 6 — D89 development candidate
+
+Two-stage circular pocket roughing and wall finishing with retained fixture inventory, tighter planar swept-envelope screening, stricter spline witnesses, and independent native job B-rep validation. See [Mega D Pass 6](docs/MEGA_D_PASS6.md). 70:30 planning priority; native Windows and UI verification pending. C83 HF1 remains protected.
+
+# CADWorkbench Mega D Pass 5 — D88 development candidate
+
+Native circular pocket job preparation with bounded chord error, swept planar fixture-envelope reporting, directed arc reference validation, inspection worksheet fingerprint and independent native job bundle audit. See [Mega D Pass 5](docs/MEGA_D_PASS5.md). Retains 70% Mega D / 30% remaining A+B+C planning priority. Native Windows and UI verification pending; C83 HF1 is the protected executable.
+
+# CADWorkbench Mega D Pass 4 — D87 development candidate
+
+Reviewed three-coordinate planar component placement using actual coplanar CAD faces, bounded sampled interference review including hidden fixtures, persistent rigid occurrence poses, symmetric plane witness and slot-web checks. See [Mega D Pass 4](docs/MEGA_D_PASS4.md). 70% Mega D / 30% remaining A+B+C priority; not measured work hours. Native Windows build and UI verification pending. C83 HF1 remains the protected verified executable.
+
+# CADWorkbench Mega D Pass 3 — D86 development candidate
+
+Revision-pinned dimensional inspection against actual linked drawing measurements, conservative uncertainty guard bands, and nominal three-plane CAD datum capture. See [Mega D Pass 3](docs/MEGA_D_PASS3.md). Windows native build and live UI verification pending. C83 HF1 remains the protected verified application. Earlier sections are historical.
+
+# CADWorkbench Mega D Pass 2 — D85 development candidate
+
+Native ordered manufacturing job review with detached stock stage geometry, explicit pinned CAD stock, common safe-home travel and actual capsule web clearance. See [Mega D Pass 2](docs/MEGA_D_PASS2.md). Windows native build and live UI acceptance pending. C83 HF1 remains the protected verified application. Earlier release material below is historical.
+
+# CADWorkbench Mega D Pass 1 — D84 development candidate
+
+Persistent multi-operation manufacturing job replay: actual independent OCP cutter Booleans, ordered stock history, continuous fixture envelope checks, replayable job and integrity receipt. See [Mega D Pass 1](docs/MEGA_D_PASS1.md). C83 HF1 remains the protected native-verified baseline; this is a separate candidate with standalone Python tooling, not a new native GUI release. All earlier release material below is historical.
+
+---
+
 # CADWorkbench — Mega A+B+C verified checkpoint
 
 Windows-native engineering CAD workbench using C++20, Qt 6 and OpenCascade. Parametric modelling, persistent geometry, assemblies, industrial robotics, engineering drawings, sheet metal and nominal manufacturing workflows.

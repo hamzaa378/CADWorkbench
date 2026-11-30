@@ -192,6 +192,7 @@ private:
     void editDrawingDetails();
     void editDrawingSections();
     void inspectSavedDrawingSource();
+    void inspectMeasuredDrawing86();
     void refreshSavedDrawingSource();
     void runBoolean(cad::BooleanOp operation);
     void runLinkedBoolean(cad::BooleanOp operation);
@@ -247,6 +248,7 @@ private:
     void reviewStockComparison81();
     void reviewSheetLayout78();
     void reviewFixturePath78();
+    void reviewManufacturingJob85();
     void showFacing49();
     void showPocket50();
     void showContour52();
@@ -301,6 +303,7 @@ private:
     void measureSelectedBodySection();
     void summarizeSelectedBodySurfaces();
     void measureSelectedFaceArea();
+    void reviewNominalDatum86();
     void measureAngleBetweenSelectedFaces();
     void measureSelectedCylindricalFace();
     void measureSelectedEdgeLength();

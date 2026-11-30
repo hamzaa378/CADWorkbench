@@ -1,0 +1,16 @@
+id,prior_workflow,general_replacement_or_target,D90_disposition,required_acceptance
+D90-P01,Create circular pocket job...,Create pocket job... / Circular or Tool-rounded rectangular,REPLACED_UI_ENTRY_ONLY; old planner retained,D90_circular_pocket; D90_rough_finish; D90_rectangular_pocket; exact circular path equality
+U01,Fixed rectangle circle ellipse slot polygon profiles,Selected planar face extrusion with arbitrary trimmed boundaries and holes,KEEP; equivalence not established,Common separate-body Boolean results; native and associative in-place history pending
+U02,Circular elliptical rectangular and rectangle-to-circle loft,Ordered arbitrary planar section face solid loft,KEEP; equivalence not established,Common separate-body Boolean results; loft holes and associative section history pending
+U03,Rectangle and polygon profiles / constrained radial outlines,Selected planar face and arbitrary coplanar axis revolution,KEEP; equivalence not established,"Planar profile and signed coplanar axis; native, associative history and broader axes pending"
+U04,Circle rectangle ellipse and limited path recipes,Selected profile and ordered open tangent-continuous edge chain,KEEP; equivalence not established,"Open G1-continuous selected-edge paths; native, closed paths, corners and associative history pending"
+U05,Fixed templates and bounded polygon editor,General line arc spline and multi-loop constraint editing,KEEP; equivalence not established,Constraint rank and solver stability
+U06,Axis and shape specific hole patterns,Face-normal hole feature and general placement pattern,KEEP; equivalence not established,Reference recovery and persistence
+U07,Individual shape-specific pattern commands,Unified arbitrary body feature or occurrence pattern,KEEP; equivalence not established,Existing parametric and occurrence parity
+U08,Limited flange chains and fixed relief shapes,Edge-selected flange and generalized relief operations,KEEP; equivalence not established,Refold accuracy and manufacturability
+U09,Rectangular stock drilling facing pocket contour,Geometry-derived arbitrary planar pocket and contour paths,KEEP; equivalence not established,Tool holder stock and fixture checks
+U10,Independent machine recipes and snapshots,Versioned shared components with associative occurrence propagation,KEEP; equivalence not established,Shared package revision comparison; live occurrence propagation still pending
+U11,Reviewed batch regeneration,Automatic unissued previews and dimension repair,KEEP; equivalence not established,Topology identity and review
+U12,Rectangular section surface tools,Boundary-driven surface network and trimming,KEEP; equivalence not established,Continuity and robust kernel validation
+U13,Predefined mechanical machine templates,User-created reusable models and assembly modules,KEEP; equivalence not established,"Validated local import and byte/label revision comparison; native, configurable catalog, authenticated identity pending"
+U14,External recipe keyframes,In-project persistent general mechanical constraints,KEEP; equivalence not established,Schema migration and solver coupling

@@ -1,0 +1,12 @@
+{
+  "status": "PASS",
+  "scope": "Actual portable C++ generated path, independently replayed in OCP; not native Qt/OCCT acceptance.",
+  "moves_including_home": 53,
+  "initial_mm3": 19999.999999999996,
+  "remaining_mm3": 19378.463160317788,
+  "removed_mm3": 621.5368396822087,
+  "ideal_circular_pocket_mm3": 628.3185307179587,
+  "lower_expected_volume_mm3": 615.8149919566713,
+  "valid_single_solid": true,
+  "csv_sha256": "a393f979aa625d317f00ff9d1b89c9450a51bc77046472aa1a32f64c8c766ffc"
+}
